@@ -123,7 +123,7 @@ class TestBrownianMotion:
         empirical_mean = np.mean(final_values)
 
         # Allow 3 standard deviations tolerance
-        empirical_std = np.std(final_values) / np.sqrt(n_paths)
+        empirical_std = np.std(final_values, ddof=1) / np.sqrt(n_paths)
         assert abs(empirical_mean - theoretical_mean) < 3 * empirical_std
 
     def test_mc_variance_convergence(self):
@@ -139,7 +139,7 @@ class TestBrownianMotion:
         # Check final time variance
         final_values = paths[:, -1]
         theoretical_var = bm.variance(T)
-        empirical_var = np.var(final_values)
+        empirical_var = np.var(final_values, ddof=1)
 
         # Variance of sample variance is 2σ⁴/(n-1) for normal distribution
         var_of_var = 2 * (theoretical_var**2) / (n_paths - 1)
