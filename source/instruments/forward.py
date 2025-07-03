@@ -4,7 +4,12 @@ from ..models import pricing_model as p
 
 
 class Forward(d.DerivativeInstrument):
-    def __init__(self, underlying: np.floating, forward_price: np.floating, time_to_maturity: np.floating):
+    def __init__(
+        self,
+        underlying: np.floating,
+        forward_price: np.floating,
+        time_to_maturity: np.floating,
+    ):
         super().__init__(underlying, time_to_maturity)
         self.forward_price = forward_price
         self._validate_parameters()
