@@ -124,7 +124,7 @@ class TestGeometricBrownianMotion:
         n_steps = 100
         dt = 0.01
         T = n_steps * dt
-        paths = gbm.simulate(n_paths, n_steps, dt)
+        paths = gbm.simulate(n_paths, n_steps, dt, seed=0)
 
         # Check final time mean
         final_values = paths[:, -1]
@@ -143,7 +143,7 @@ class TestGeometricBrownianMotion:
         n_steps = 100
         dt = 0.01
         T = n_steps * dt
-        paths = gbm.simulate(n_paths, n_steps, dt)
+        paths = gbm.simulate(n_paths, n_steps, dt, seed=0)
 
         # Check final time variance
         final_values = paths[:, -1]

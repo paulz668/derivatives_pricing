@@ -24,14 +24,13 @@ class OrnsteinUhlenbeckProcess(sp.StochasticProcess):
         self.sigma = sigma
         self.initial_value = initial_value
         self.dimension = dimension
-        self._validate_parameters  # noqa: B018  (never called: fixed in week 2)
+        self._validate_parameters()
 
     def _discretize(self, prev_value, dt, random_normal):
-        return (
-            1
-            + np.exp(-self.k * dt) * (prev_value - 1)
-            + np.sqrt(self.sigma**2 / (2 * self.k) * (1 - np.exp(-2 * self.k * dt))) * random_normal
-        )
+        """Exact transition: mean-reverts towards ``zeta`` at rate ``k``."""
+        decay = np.exp(-self.k * dt)
+        std = np.sqrt(self.sigma**2 / (2 * self.k) * (1 - np.exp(-2 * self.k * dt)))
+        return self.zeta + decay * (prev_value - self.zeta) + std * random_normal
 
     def _validate_parameters(self):
         if self.k <= 0:
