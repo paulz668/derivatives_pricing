@@ -75,3 +75,19 @@ def test_pde_put_near_zero_spot(spot):
     assert pde.greeks(option, market, which=("delta",))["delta"] == pytest.approx(
         exact.greeks(option, market, which=("delta",))["delta"], rel=1e-3
     )
+
+
+@pytest.mark.parametrize("expiry", [1 / 52, 0.01])
+@pytest.mark.parametrize("cls", [EuropeanOption, CashOrNothingOption])
+def test_pde_short_expiry_greeks(cls, expiry):
+    model = BlackScholes(0.2)
+    market = Market(100, 0.05, 0.0)
+    option = cls(100, expiry, True)
+    which = ("delta", "gamma", "theta")
+    pde = PDEEngine(model).greeks(option, market, which=which)
+    exact = AnalyticEngine(model).greeks(option, market, which=which)
+    # At-the-money binary greeks sit on the payoff discontinuity, where grid greeks converge
+    # slowly; 6% is still far tighter than the 16-30% errors of a grid not scaled to T.
+    rtol = 2e-2 if cls is EuropeanOption else 6e-2
+    for name in which:
+        np.testing.assert_allclose(pde[name], exact[name], rtol=rtol, err_msg=name)
