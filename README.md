@@ -66,11 +66,16 @@ Brownian motion:
 
 | Scheme | Strong order | Weak order | Models |
 |---|---|---|---|
-| `exact` | — | — | Black-Scholes |
+| `exact` | — | — | Black-Scholes; CEV (squared-Bessel / gamma–Poisson sampling, exact absorption) |
 | `euler` | 0.5 (measured 0.48) | 1 (measured 0.92) | all |
-| `milstein` | 1 (measured 0.92) | 1 | all (Heston: on the variance) |
-| `second_order` (simplified weak order-2.0 Taylor) | 1 | 2 (measured 1.92) | Black-Scholes, CEV |
+| `milstein` | 1 (measured 0.92) | 1 | Black-Scholes, CEV with β ≥ ½, Heston (on the variance) |
+| `second_order` (simplified weak order-2.0 Taylor) | 1 | 2 (measured 1.92) | Black-Scholes, CEV with β ≥ ⅔ |
 
+Each model's default scheme is its first: `exact` for Black-Scholes and CEV, `euler`
+for Heston. For CEV, Milstein's and the second-order scheme's correction terms are
+unbounded near the absorbing zero below those elasticities, and every discretisation
+scheme is biased when absorption is likely — the exact sampler is the reference there
+(it is exact for any step size, so use few steps; its Poisson inversion is slow).
 Heston uses full truncation, so the variance stays usable when the Feller condition fails.
 
 ## PDE solver

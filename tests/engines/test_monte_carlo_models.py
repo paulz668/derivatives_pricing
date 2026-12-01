@@ -46,7 +46,7 @@ def test_every_instrument_prices(model):
 @pytest.mark.parametrize("model", MODELS.values(), ids=MODELS.keys())
 def test_forward_is_model_free(model):
     forward = dp.Forward(100, T)
-    mc = dp.MonteCarloEngine(model, n_paths=100_000, n_steps=50, seed=1).price(forward, MARKET)
+    mc = dp.MonteCarloEngine(model, n_paths=100_000, n_steps=5, seed=1).price(forward, MARKET)
     exact = dp.AnalyticEngine(model).price(forward, MARKET).value
     assert abs(mc.value - exact) < 3 * mc.std_error
 

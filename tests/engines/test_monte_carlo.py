@@ -126,3 +126,18 @@ def test_antithetic_reduces_error(market):
     with_av = MonteCarloEngine(BS, antithetic=True, **kwargs).price(option, market)
     without = MonteCarloEngine(BS, antithetic=False, **kwargs).price(option, market)
     assert with_av.std_error < without.std_error
+
+
+def test_default_scheme_is_models_first():
+    from derivatives_pricing.models import CEV
+
+    assert MonteCarloEngine(BS, n_paths=2).scheme == "exact"
+    assert MonteCarloEngine(CEV(2.0, 0.5), n_paths=2).scheme == "exact"
+    assert MonteCarloEngine(Heston(0.04, 2, 0.04, 0.5, -0.7), n_paths=2).scheme == "euler"
+
+
+def test_cev_milstein_rejected_for_low_elasticity():
+    from derivatives_pricing.models import CEV
+
+    with pytest.raises(UnsupportedCombination):
+        MonteCarloEngine(CEV(2.0, -0.5), scheme="milstein")

@@ -30,11 +30,15 @@ class Model:
         """Coefficients ``(a, b, c)`` of ``g_t + a g_SS + b g_S + c g = 0``, or ``None``."""
         return None
 
+    def factors(self, scheme: str) -> int:
+        """Independent standard normals per time step that ``simulate`` needs for ``scheme``."""
+        return self.n_factors
+
     def simulate(
         self, market: Market, times: np.ndarray, normals: np.ndarray, scheme: str
     ) -> Paths:
         """Simulate paths on ``times`` from standard normals of shape
-        ``(n_paths, len(times) - 1, n_factors)``."""
+        ``(n_paths, len(times) - 1, factors(scheme))``."""
         raise NotImplementedError(f"{type(self).__name__} does not support simulation")
 
     def bumped(self, **changes: float) -> Model:

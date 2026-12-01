@@ -40,7 +40,8 @@ def time_grid(expiry: float, n_steps: int, monitoring: Monitoring = "continuous"
 class MonteCarloEngine(Engine):
     """Prices by simulating the model on a time grid and averaging discounted payoffs.
 
-    ``seed=None`` draws one seed at construction and keeps it, so repeated calls (and the
+    ``scheme=None`` uses the model's first (preferred) scheme: ``"exact"`` where the model
+    has one. ``seed=None`` draws one seed at construction and keeps it, so repeated calls (and the
     bumped prices behind greeks) reuse the same random numbers. With ``antithetic=True``
     every normal draw is paired with its negation and the standard error is computed on
     the pair means. ``control_variate`` is an instrument with a closed-form price under the
@@ -50,7 +51,7 @@ class MonteCarloEngine(Engine):
     model: Model
     n_paths: int = 100_000
     n_steps: int = 100
-    scheme: str = "euler"
+    scheme: str | None = None
     seed: int | None = None
     antithetic: bool = True
     control_variate: Instrument | None = None
@@ -58,6 +59,8 @@ class MonteCarloEngine(Engine):
     def __post_init__(self) -> None:
         if self.seed is None:
             object.__setattr__(self, "seed", int(np.random.SeedSequence().entropy))
+        if self.scheme is None:
+            object.__setattr__(self, "scheme", self.model.schemes[0])
         if self.n_paths < 2 or self.n_steps < 1:
             raise ValueError("need n_paths >= 2 and n_steps >= 1")
         if self.antithetic and self.n_paths % 2:
@@ -77,7 +80,7 @@ class MonteCarloEngine(Engine):
 
     def _normals(self, n_steps: int) -> np.ndarray:
         rng = np.random.default_rng(self.seed)
-        shape = (self.n_paths, n_steps, self.model.n_factors)
+        shape = (self.n_paths, n_steps, self.model.factors(self.scheme))
         if not self.antithetic:
             return rng.standard_normal(shape)
         half = rng.standard_normal((self.n_paths // 2, *shape[1:]))

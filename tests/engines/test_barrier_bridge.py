@@ -72,7 +72,8 @@ def test_bridge_converges():
 @pytest.mark.parametrize("direction,barrier", [("up", 130), ("down", 80)])
 def test_in_out_parity_continuous(model, direction, barrier):
     market = Market(100, 0.05, 0.02)
-    engine = MonteCarloEngine(model, n_paths=10_000, n_steps=50, seed=11)
+    # Parity is algebraic (same paths), so a small sample suffices.
+    engine = MonteCarloEngine(model, n_paths=2000, n_steps=50, seed=11)
     knock_in, knock_out = (
         engine.price(BarrierOption(100, barrier, 1.0, True, direction=direction, knock=k), market)
         for k in ("in", "out")
