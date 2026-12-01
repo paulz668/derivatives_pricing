@@ -70,6 +70,12 @@ class MonteCarloEngine(Engine):
                 self, self.model, None, f"scheme {self.scheme!r} not in {self.model.schemes}"
             )
 
+    def _spot_bump(self, greek: str, spot: float) -> float:
+        # With common random numbers, a discontinuous payoff (digital, barrier) only changes
+        # on the few paths whose terminal value moves across the discontinuity; a 1% bump
+        # keeps enough of them to make delta and gamma stable at a small O(h^2) bias.
+        return 1e-2 * spot
+
     def _bumped_value(self, instrument: Instrument, market: Market, param: str, x: float) -> float:
         # Theta bumps the expiry: the control variate must mature with the instrument.
         if param == "expiry" and self.control_variate is not None:

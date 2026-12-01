@@ -87,17 +87,21 @@ class Engine(ABC):
         """Central-difference derivative of the price with respect to ``param``."""
         x = self._current(instrument, market, param)
         if h is None:
-            h = 1e-4 * x if param == "spot" else 1e-5 * max(1.0, abs(x))
+            h = self._spot_bump("delta", x) if param == "spot" else 1e-5 * max(1.0, abs(x))
         up = self._bumped_value(instrument, market, param, x + h)
         down = self._bumped_value(instrument, market, param, x - h)
         return (up - down) / (2 * h)
+
+    def _spot_bump(self, greek: str, spot: float) -> float:
+        """Spot bump size for bump-and-reprice delta and gamma."""
+        return (1e-4 if greek == "delta" else 1e-3) * spot
 
     def _bumped_greek(self, name: str, instrument: Instrument, market: Market) -> float:
         if name == "delta":
             return self.sensitivity(instrument, market, "spot")
         if name == "gamma":
             S = market.spot
-            h = 1e-3 * S
+            h = self._spot_bump("gamma", S)
             up = self._value(instrument, market.bumped(spot=S + h))
             mid = self._value(instrument, market)
             down = self._value(instrument, market.bumped(spot=S - h))

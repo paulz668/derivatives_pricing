@@ -141,3 +141,12 @@ def test_cev_milstein_rejected_for_low_elasticity():
 
     with pytest.raises(UnsupportedCombination):
         MonteCarloEngine(CEV(2.0, -0.5), scheme="milstein")
+
+
+@pytest.mark.parametrize("seed", [10, 11, 12])
+def test_mc_digital_delta_is_stable(market, seed):
+    option = CashOrNothingOption(100, T, True)
+    engine = MonteCarloEngine(BS, n_paths=100_000, n_steps=1, scheme="exact", seed=seed)
+    mc = engine.greeks(option, market, which=("delta",))["delta"]
+    exact = AnalyticEngine(BS).greeks(option, market, which=("delta",))["delta"]
+    assert mc == pytest.approx(exact, rel=0.08)

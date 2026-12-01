@@ -59,7 +59,9 @@ function), Black-Scholes barrier and geometric Asian formulas, PDE pricing under
 `MonteCarloEngine` supports antithetic variates, control variates (any instrument with
 a closed form under the same model, e.g. a European option for an arithmetic Asian) and
 a Brownian-bridge correction for continuously monitored barriers. A fixed seed makes
-prices reproducible and bumped greeks use common random numbers.
+prices reproducible and bumped greeks use common random numbers, with 1% spot bumps for
+delta and gamma (greeks of discontinuous payoffs such as digitals and barriers remain
+noisier than prices; gamma especially).
 
 Simulation schemes, with the convergence orders measured in the test suite on geometric
 Brownian motion:
