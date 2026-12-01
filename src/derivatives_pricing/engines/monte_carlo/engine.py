@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -66,6 +67,14 @@ class MonteCarloEngine(Engine):
                 self, self.model, None, f"scheme {self.scheme!r} not in {self.model.schemes}"
             )
 
+    def _bumped_value(self, instrument: Instrument, market: Market, param: str, x: float) -> float:
+        # Theta bumps the expiry: the control variate must mature with the instrument.
+        if param == "expiry" and self.control_variate is not None:
+            control = dataclasses.replace(self.control_variate, expiry=x)
+            engine = dataclasses.replace(self, control_variate=control)
+            return engine._value(dataclasses.replace(instrument, expiry=x), market)
+        return super()._bumped_value(instrument, market, param, x)
+
     def _normals(self, n_steps: int) -> np.ndarray:
         rng = np.random.default_rng(self.seed)
         shape = (self.n_paths, n_steps, self.model.n_factors)
@@ -102,7 +111,9 @@ class MonteCarloEngine(Engine):
 
     def price(self, instrument: Instrument, market: Market) -> PricingResult:
         control = self.control_variate
-        if control is not None and not np.isclose(control.expiry, instrument.expiry):
+        if control is not None and not np.isclose(
+            control.expiry, instrument.expiry, rtol=0.0, atol=1e-12
+        ):
             raise ValueError(
                 f"control variate expiry {control.expiry} differs from "
                 f"instrument expiry {instrument.expiry}"

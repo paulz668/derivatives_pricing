@@ -51,3 +51,16 @@ def test_cv_expiry_mismatch_raises(market):
     )
     with pytest.raises(ValueError, match="expiry"):
         engine.price(AsianOption(1, True, strike=100), market)
+
+
+@pytest.mark.parametrize("expiry", [0.5, 1.5])
+def test_theta_with_control_variate(market, expiry):
+    from derivatives_pricing.engines.analytic import AnalyticEngine
+
+    option = EuropeanOption(100, expiry, True)
+    engine = MonteCarloEngine(
+        BS, n_paths=100_000, n_steps=1, scheme="exact", seed=8, control_variate=option
+    )
+    theta = engine.greeks(option, market, which=("theta",))["theta"]
+    exact = AnalyticEngine(BS).greeks(option, market, which=("theta",))["theta"]
+    assert theta == pytest.approx(exact, rel=1e-2)
