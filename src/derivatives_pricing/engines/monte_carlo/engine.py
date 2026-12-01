@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ...instruments.barrier import BarrierOption
 from ...instruments.base import (
     EuropeanInstrument,
     Instrument,
@@ -16,6 +17,7 @@ from ...market import Market
 from ...models.base import Model
 from ...processes.paths import Paths
 from ..base import Engine, PricingResult, UnsupportedCombination
+from .bridge import survival_probability
 from .estimators import control_variate_estimate, mean_and_se
 
 
@@ -79,11 +81,24 @@ class MonteCarloEngine(Engine):
         return self.model.simulate(market, times, self._normals(times.size - 1), self.scheme)
 
     def _payoffs(self, instrument: Instrument, paths: Paths) -> np.ndarray:
+        if isinstance(instrument, BarrierOption) and instrument.monitoring == "continuous":
+            return self._bridged_barrier_payoffs(instrument, paths)
         if isinstance(instrument, EuropeanInstrument):
             return instrument.payoff(paths.spot[:, -1])
         if isinstance(instrument, PathDependentInstrument):
             return instrument.payoff(paths.spot, paths.times)
         raise UnsupportedCombination(self, self.model, instrument, "unknown payoff type")
+
+    @staticmethod
+    def _bridged_barrier_payoffs(option: BarrierOption, paths: Paths) -> np.ndarray:
+        """Expected payoff given each path, with the Brownian-bridge survival probability
+        accounting for crossings between grid points."""
+        survival = survival_probability(paths, option.barrier, option.direction)
+        s_T = paths.spot[:, -1]
+        sign = 1.0 if option.is_call else -1.0
+        vanilla = np.maximum(sign * (s_T - option.strike), 0.0)
+        alive = survival if option.knock == "out" else 1.0 - survival
+        return alive * vanilla + (1.0 - alive) * option.rebate
 
     def price(self, instrument: Instrument, market: Market) -> PricingResult:
         control = self.control_variate
