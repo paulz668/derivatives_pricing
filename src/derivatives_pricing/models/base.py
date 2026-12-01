@@ -6,7 +6,10 @@ import dataclasses
 from collections.abc import Callable
 from typing import ClassVar
 
+import numpy as np
+
 from ..market import Market
+from ..processes.paths import Paths
 
 Coefficient = Callable[..., object]
 
@@ -16,12 +19,23 @@ class Model:
 
     #: Name of the field that ``vega`` differentiates with respect to (``None``: no vega).
     vol_param: ClassVar[str | None] = None
+    #: Number of independent Brownian drivers the model's simulation consumes.
+    n_factors: ClassVar[int] = 1
+    #: Discretisation schemes ``simulate`` supports.
+    schemes: ClassVar[tuple[str, ...]] = ()
 
     def pde_coefficients(
         self, market: Market
     ) -> tuple[Coefficient, Coefficient, Coefficient] | None:
         """Coefficients ``(a, b, c)`` of ``g_t + a g_SS + b g_S + c g = 0``, or ``None``."""
         return None
+
+    def simulate(
+        self, market: Market, times: np.ndarray, normals: np.ndarray, scheme: str
+    ) -> Paths:
+        """Simulate paths on ``times`` from standard normals of shape
+        ``(n_paths, len(times) - 1, n_factors)``."""
+        raise NotImplementedError(f"{type(self).__name__} does not support simulation")
 
     def bumped(self, **changes: float) -> Model:
         """Return a copy with the given parameters replaced."""
