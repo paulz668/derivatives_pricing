@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from source.models.black_scholes import BlackScholes
-from source.instruments.forward import Forward
-from source.instruments.european_option import EuropeanOption
-from source.instruments.binary_option import *
+from derivatives_pricing.models.black_scholes import BlackScholes
+from derivatives_pricing.instruments.forward import Forward
+from derivatives_pricing.instruments.european_option import EuropeanOption
+from derivatives_pricing.instruments.binary_option import *
 
 
 class TestBlackScholes:

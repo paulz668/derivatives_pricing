@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "derivatives-pricing"
+version = "0.1.0"
+description = "Pricing library for vanilla and exotic derivatives: closed-form, PDE and Monte Carlo methods under Black-Scholes, CEV and Heston."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = ["numpy>=2.0", "scipy"]
+
+[project.optional-dependencies]
+examples = ["matplotlib", "jupyter"]
+dev = ["pytest", "ruff"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/derivatives_pricing"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

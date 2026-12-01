@@ -9,7 +9,7 @@ from ..instruments.european_option import EuropeanOption
 from ..instruments.binary_option import *
 from ..instruments.asian_option import *
 
-from ..utils.pde_solver import theta_method_pde_solver
+from ..numerics.pde import theta_method_pde_solver
 
 
 class BlackScholes(p.PricingModel):

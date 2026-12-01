@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from source.instruments.european_option import *
-from source.models.black_scholes import BlackScholes
+from derivatives_pricing.instruments.european_option import *
+from derivatives_pricing.models.black_scholes import BlackScholes
 
 
 class TesteuropeanOption:

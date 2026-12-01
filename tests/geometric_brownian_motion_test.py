@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from source.processes.geometric_brownian_motion import GeometricBrownianMotion
+from derivatives_pricing.processes.geometric_brownian_motion import GeometricBrownianMotion
 
 
 class TestGeometricBrownianMotion:

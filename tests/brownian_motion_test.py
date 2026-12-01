@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from source.processes.brownian_motion import BrownianMotion
+from derivatives_pricing.processes.brownian_motion import BrownianMotion
 
 
 class TestBrownianMotion:

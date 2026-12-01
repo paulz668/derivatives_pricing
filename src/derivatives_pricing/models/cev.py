@@ -8,32 +8,23 @@ from ..instruments.european_option import EuropeanOption
 from ..instruments.binary_option import *
 from ..instruments.asian_option import *
 
-from ..utils.pde_solver import theta_method_pde_solver
+from ..numerics.pde import theta_method_pde_solver
 
 
-class Heston(p.PricingModel):
+class CEV(p.PricingModel):
     def __init__(
-        self,
-        risk_free_rate: np.floating,
-        mean_reversion_rate: np.floating,
-        mean_volatility: np.floating,
-        vol_of_vol: np.floating,
-        correlation: np.floating,
+        self, risk_free_rate: np.floating, scale: np.floating, elasticity: np.floating
     ):
         """
         Parameters:
         -----------
-        risk_free_rate: risk_free_rate (continuously compounded)
-        mean_reversion_rate: mean reversion rate of the volatility process
-        mean_volatility: mean volality of the volatility process
-        vol_of _vol: volatility term of the volatility process
-        corrlation: correlation of uderlying brownian motions
+        drift: fixes drift of underlying process
+        scale: fixes at-the-money volatility level
+        elasticity: elasticity parameter of local volatility
         """
         self.r = risk_free_rate
-        self.kappa = mean_reversion_rate
-        self.v_bar = mean_volatility
-        self.nu = vol_of_vol
-        self.rho = correlation
+        self.delta = scale
+        self.beta = elasticity
         self._validate_parameters()
 
     def supports_instrument(self, instrument: DerivativeInstrument) -> np.bool_:
@@ -223,12 +214,8 @@ class Heston(p.PricingModel):
 
     def _validate_parameters(self):
         if self.r < 0:
-            raise ValueError("risk_free_rate has to be positive")
-        if self.kappa < 0:
-            raise ValueError("mean_reversion_rate has to be positive")
-        if self.v_bar < 0:
-            raise ValueError("mean_volatility has to be positive")
-        if self.nu < 0:
-            raise ValueError("vol_of_vol has to be positive")
-        if self.rho < -1 or self.rho > 1:
-            raise ValueError("correlation has to be in [-1, 1]")
+            raise ValueError("risk_free_rate has to be non-negative")
+        if self.delta <= 0:
+            raise ValueError("scale has to be positive")
+        if self.beta <= -1 or self.beta >= 1:
+            raise ValueError("elasticity has to be in (-1, 1)")
