@@ -1,81 +1,110 @@
+"""Theta-method finite-difference solver for degenerate linear parabolic PDEs."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
 import numpy as np
-import scipy.linalg as la
+import scipy.sparse as sp
+from scipy.sparse.linalg import splu
 
-from _collections_abc import Callable
-from numpy.typing import ArrayLike
+ArrayFn = Callable[[np.ndarray], np.ndarray]
 
-from scipy.sparse import diags_array
-from scipy.sparse.linalg import spsolve_triangular, splu
+
+def _evaluate(fn: ArrayFn, S: np.ndarray) -> np.ndarray:
+    return np.broadcast_to(np.asarray(fn(S), dtype=float), S.shape).copy()
+
+
+def _cell_average(fn: ArrayFn, S: np.ndarray, samples: int = 32) -> np.ndarray:
+    """Average of ``fn`` over each cell ``[S_j - h/2, S_j + h/2]`` (clipped to the grid)."""
+    h = S[1] - S[0]
+    offsets = (np.arange(samples) + 0.5) / samples - 0.5
+    points = np.clip(S[:, None] + h * offsets[None, :], S[0], S[-1])
+    return _evaluate(fn, points).mean(axis=1)
+
+
+def _operator(a: np.ndarray, b: np.ndarray, c: np.ndarray, h: float) -> sp.csr_matrix:
+    """Spatial operator L g = a g_SS + b g_S + c g on the grid (last row left empty)."""
+    M = a.size - 1
+    lower = a[1:M] / h**2 - b[1:M] / (2 * h)
+    diag = -2 * a[1:M] / h**2 + c[1:M]
+    upper = a[1:M] / h**2 + b[1:M] / (2 * h)
+    rows = np.concatenate([np.arange(1, M)] * 3 + [[0, 0, 0]])
+    cols = np.concatenate([np.arange(0, M - 1), np.arange(1, M), np.arange(2, M + 1), [0, 1, 2]])
+    # Row 0: a(s_min) = 0, so only the first-order term remains; one-sided 2nd-order difference.
+    row0 = [-3 * b[0] / (2 * h) + c[0], 4 * b[0] / (2 * h), -b[0] / (2 * h)]
+    vals = np.concatenate([lower, diag, upper, row0])
+    return sp.csr_matrix((vals, (rows, cols)), shape=(M + 1, M + 1))
+
+
+def _with_linearity_row(matrix: sp.spmatrix, rhs: bool) -> sp.csc_matrix:
+    """Replace the last row by the boundary condition g_M - 2 g_{M-1} + g_{M-2} = 0."""
+    matrix = matrix.tolil()
+    M = matrix.shape[0] - 1
+    matrix.rows[M], matrix.data[M] = [], []
+    if not rhs:
+        matrix[M, M - 2], matrix[M, M - 1], matrix[M, M] = 1.0, -2.0, 1.0
+    return matrix.tocsc()
 
 
 def theta_method_pde_solver(
-    state_max: np.floating,
-    time_max: np.floating,
-    M: np.int_,
-    N: np.int_,
-    a_coeff: Callable[[ArrayLike], ArrayLike],
-    b_coeff: Callable[[ArrayLike], ArrayLike],
-    c_coeff: Callable[[ArrayLike], ArrayLike],
-    t_cond: Callable[[ArrayLike, ArrayLike], ArrayLike],
-    state_min: np.floating = 0,
-    time_min: np.floating = 0,
-    theta: np.floating = 0.5,
-):
+    a: ArrayFn,
+    b: ArrayFn,
+    c: ArrayFn,
+    terminal: ArrayFn,
+    s_min: float,
+    s_max: float,
+    t_max: float,
+    M: int,
+    N: int,
+    theta: float = 0.5,
+    rannacher_steps: int = 0,
+    smooth_terminal: bool = False,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Solve ``g_t + a(S) g_SS + b(S) g_S + c(S) g = 0`` backwards from ``g(S, t_max)``.
+
+    One spatial variable plus time, on a uniform grid of ``M`` space and ``N`` time steps.
+    The lower boundary must be degenerate: ``a(s_min) = 0`` and ``b(s_min) >= 0`` (no
+    inflow, so no boundary data is needed — Fichera condition), discretised with a
+    one-sided second-order difference. The upper boundary assumes linearity, ``g_SS = 0``.
+
+    ``theta`` = 0 explicit, 1 fully implicit, 0.5 Crank-Nicolson. The first
+    ``rannacher_steps`` steps from the terminal date are fully implicit, which damps
+    oscillations from payoff kinks and discontinuities. ``smooth_terminal`` replaces each
+    terminal value by its average over the surrounding grid cell, which restores
+    second-order convergence for discontinuous payoffs (e.g. binaries).
+
+    Returns ``(g, s_grid, t_grid)`` with ``g`` of shape ``(M + 1, N + 1)``,
+    ``g[:, -1] = terminal(s_grid)`` and ``g[:, 0]`` the solution at ``t = 0``.
     """
-    Numerically solve a degenerate linear parabolic PDE of the form:
-    g_t(S, t) + a(S) g_SS(S, t) + b(S) g_S(S, t) + c(S) g(S, t) = 0
-    for S, t in R+, with some boundary condition g(S, T) and a(0, t) = 0
-    using the scheme outlined in Chapter 22.4.2 of Wilmott, Dewynne and Howison (1993)
+    if M < 3 or N < 1:
+        raise ValueError("need M >= 3 space steps and N >= 1 time steps")
+    s_grid = np.linspace(s_min, s_max, M + 1)
+    t_grid = np.linspace(0.0, t_max, N + 1)
+    h, dt = s_grid[1] - s_grid[0], t_grid[1] - t_grid[0]
 
-    state_max: maximum value of the state variable in the grid
-    time_max: maximum value of the time variable in the grid
-    M: number of steps in the state variable
-    N: number of steps in the time variable
-    a_coeff: function for a(S) coefficient (diffusion term)
-    b_coeff: function for b(S) coefficient (convection term)
-    c_coeff: function for c(S) coefficient (reaction term)
-    t_cond: terminal condition g(S, T)
-    theta: theta parameter (0=explicit, 1=implicit, 0.5=Crank-Nicolson)
-    """
+    a_vals, b_vals, c_vals = (_evaluate(fn, s_grid) for fn in (a, b, c))
+    if not np.isclose(a_vals[0], 0.0, atol=1e-12):
+        raise ValueError(f"lower boundary is not degenerate: a(s_min) = {a_vals[0]}")
+    if b_vals[0] < 0:
+        raise ValueError(f"inflow at lower boundary: b(s_min) = {b_vals[0]} < 0")
 
-    # Create state space and time grid
-    dstate = (state_max - state_min) / M
-    state = np.linspace(state_min, state_max, M + 1)
+    L = _operator(a_vals, b_vals, c_vals, h)
+    identity = sp.identity(M + 1, format="csr")
 
-    dtime = (time_max - time_min) / N
-    time = np.linspace(time_min, time_max, N + 1)
+    def step_matrices(th: float):
+        lhs = splu(_with_linearity_row(identity - th * dt * L, rhs=False))
+        rhs = _with_linearity_row(identity + (1 - th) * dt * L, rhs=True)
+        return lhs, rhs
 
-    # Initialise solutions array and set terminal condition
-    g = np.zeros((M + 1, N + 1))
-    g[:, -1] = t_cond(state, time_max)
+    schemes = {theta: step_matrices(theta)}
+    if rannacher_steps > 0 and theta != 1.0:
+        schemes[1.0] = step_matrices(1.0)
 
-    # Construct coeffcient matrices for the finite-difference approximation
-    A = a_coeff(state[1:]) * theta / dstate**2
-    B = (
-        -1 / dtime
-        - (2 * a_coeff(state) / dstate**2 + 3 * b_coeff(state) / (2 * dstate)) * theta
-        + c_coeff(state)
-    )
-    C = (a_coeff(state[:-1]) / dstate**2 + 2 * b_coeff(state[:-1]) / dstate) * theta
-    D = -b_coeff(state[:-2]) / (2 * dstate) * theta
-
-    a = a_coeff(state[1:]) * (1 - theta) / dstate**2
-    b = -1 / dtime + (
-        2 * a_coeff(state) / dstate**2 + 3 * b_coeff(state) / (2 * dstate)
-    ) * (1 - theta)
-    c = -(a_coeff(state[:-1]) / dstate**2 + 2 * b_coeff(state[:-1]) / dstate) * (
-        1 - theta
-    )
-    d = b_coeff(state[:-2]) / (2 * dstate) * (1 - theta)
-
-    coeff_matrix_current = diags_array(
-        (A, B, C, D), offsets=(-1, 0, 1, 2), format="csc"
-    )
-    coeff_matrix_next = diags_array((a, b, c, d), offsets=(-1, 0, 1, 2), format="csc")
-
-    for i in range(N, -1, -1):
-        target = coeff_matrix_next @ g[: i + 1]
-        lu_decomp = splu(coeff_matrix_current)
-        g[:i] = lu_decomp.solve(target)
-
-    return g, state, time
+    g = np.empty((M + 1, N + 1))
+    g[:, -1] = _cell_average(terminal, s_grid) if smooth_terminal else _evaluate(terminal, s_grid)
+    for n in range(N - 1, -1, -1):
+        th = 1.0 if (N - 1 - n) < rannacher_steps else theta
+        lhs, rhs = schemes[th]
+        g[:, n] = lhs.solve(rhs @ g[:, n + 1])
+    return g, s_grid, t_grid
