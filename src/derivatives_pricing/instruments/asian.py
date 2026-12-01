@@ -44,7 +44,12 @@ class AsianOption(PathDependentInstrument):
         _check_monitoring(self.monitoring)
 
     def _average(self, paths: np.ndarray, times: np.ndarray) -> np.ndarray:
-        values = paths if self.average == "arithmetic" else np.log(paths)
+        if self.average == "arithmetic":
+            values = paths
+        else:
+            # A path absorbed at 0 has log -inf and hence a geometric mean of exactly 0.
+            with np.errstate(divide="ignore"):
+                values = np.log(paths)
         if self.monitoring == "continuous":
             mean = np.trapezoid(values, times, axis=1) / self.expiry
         else:

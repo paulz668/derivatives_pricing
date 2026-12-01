@@ -7,7 +7,8 @@ between, given both endpoints on the safe side, is
     up:   exp(-2 ln(B/x0) ln(B/x1) / (sigma^2 dt))
     down: exp(-2 ln(x0/B) ln(x1/B) / (sigma^2 dt))
 
-and 1 if either endpoint is already at or beyond the barrier.
+and 1 if either endpoint is already at or beyond the barrier. A step ending at 0 (an
+absorbed path) cannot have crossed an up barrier under this approximation.
 """
 
 from __future__ import annotations
@@ -36,7 +37,9 @@ def crossing_probability(
     else:
         beyond = (x0 <= barrier) | (x1 <= barrier)
     variance = np.broadcast_to(log_vol**2 * dt, x0.shape)
-    inside = ~beyond & (variance > 0)
+    # An endpoint at 0 (absorbed path) can only be beyond a down barrier; for an up barrier
+    # the bridge to 0 crosses with probability exp(-inf) = 0, so leave p = 0 there.
+    inside = ~beyond & (variance > 0) & (x0 > 0) & (x1 > 0)
     p = np.where(beyond, 1.0, 0.0)
     a, b = x0[inside], x1[inside]
     if direction == "up":

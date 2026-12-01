@@ -67,3 +67,20 @@ def test_geometric_below_arithmetic(model):
         for a in ("arithmetic", "geometric")
     )
     assert geometric.value <= arithmetic.value
+
+
+@pytest.mark.parametrize("scheme", ["exact", "euler"])
+def test_absorbed_cev_paths_raise_no_warnings(scheme):
+    import warnings
+
+    model = dp.CEV(0.6 * 100**1.5, -0.5)  # absorption is likely
+    engine = dp.MonteCarloEngine(model, n_paths=4000, n_steps=12, scheme=scheme, seed=4)
+    options = [
+        dp.BarrierOption(100, 130, 2.0, True, direction="up", knock="out"),
+        dp.AsianOption(2.0, True, average="geometric", strike=100),
+        dp.AsianOption(2.0, True, average="geometric", strike=None, monitoring=12),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for option in options:
+            assert np.isfinite(engine.price(option, MARKET).value)
