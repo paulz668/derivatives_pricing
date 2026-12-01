@@ -14,6 +14,7 @@ from .base import (
     _check_monitoring,
     _check_non_negative,
     _check_positive,
+    check_time_grid,
     observation_columns,
 )
 
@@ -50,6 +51,7 @@ class BarrierOption(PathDependentInstrument):
 
     def payoff(self, paths: np.ndarray, times: np.ndarray) -> np.ndarray:
         paths = np.asarray(paths, dtype=float)
+        times = check_time_grid(times, self.expiry)
         observed = paths[:, observation_columns(times, self.expiry, self.monitoring)]
         if self.direction == "up":
             hit = observed.max(axis=1) >= self.barrier

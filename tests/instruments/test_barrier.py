@@ -51,3 +51,10 @@ def test_discrete_monitoring_misses_between_fixings(grid):
 def test_invalid_barrier_terms_raise(kwargs):
     with pytest.raises(ValueError):
         BarrierOption(100, 120, 1, True, **kwargs)
+
+
+@pytest.mark.parametrize("times", [np.linspace(0, 0.5, 5), np.linspace(0, 2.0, 5)])
+def test_barrier_grid_must_span_zero_to_expiry(times):
+    paths = np.full((2, 5), 100.0)
+    with pytest.raises(ValueError, match="time grid"):
+        BarrierOption(100, 120, 1.0, True).payoff(paths, times)

@@ -13,6 +13,7 @@ from .base import (
     _check_is_call,
     _check_monitoring,
     _check_positive,
+    check_time_grid,
     observation_columns,
 )
 
@@ -52,7 +53,7 @@ class AsianOption(PathDependentInstrument):
 
     def payoff(self, paths: np.ndarray, times: np.ndarray) -> np.ndarray:
         paths = np.asarray(paths, dtype=float)
-        average = self._average(paths, np.asarray(times, dtype=float))
+        average = self._average(paths, check_time_grid(times, self.expiry))
         if self.strike is None:
             underlying, strike = paths[:, -1], average
         else:

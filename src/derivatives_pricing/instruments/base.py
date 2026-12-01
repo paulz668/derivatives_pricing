@@ -77,3 +77,13 @@ def observation_columns(times: np.ndarray, expiry: float, monitoring: Monitoring
     if missing.any():
         raise ValueError(f"fixing date {fixings[missing][0]} not on time grid")
     return columns
+
+
+def check_time_grid(times: np.ndarray, expiry: float) -> np.ndarray:
+    """Validate that ``times`` runs from 0 (valuation) to ``expiry``; return it as floats."""
+    times = np.asarray(times, dtype=float)
+    if not (np.isclose(times[0], 0.0, atol=1e-12) and np.isclose(times[-1], expiry, atol=1e-12)):
+        raise ValueError(
+            f"time grid must run from 0 to expiry={expiry}, got [{times[0]}, {times[-1]}]"
+        )
+    return times

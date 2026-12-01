@@ -43,3 +43,14 @@ def test_missing_fixing_raises(grid):
 def test_invalid_asian_terms_raise(kwargs):
     with pytest.raises(ValueError):
         AsianOption(1, True, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "times", [np.linspace(0, 0.5, 5), np.linspace(0, 2.0, 5), np.linspace(0.25, 1.0, 5)]
+)
+@pytest.mark.parametrize("monitoring", ["continuous", 2])
+def test_grid_must_span_zero_to_expiry(times, monitoring):
+    paths = np.full((2, 5), 100.0)
+    option = AsianOption(1.0, True, strike=50, monitoring=monitoring)
+    with pytest.raises(ValueError, match="time grid"):
+        option.payoff(paths, times)
