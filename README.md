@@ -11,7 +11,14 @@ Every price is cross-checked against a second method in the test suite.
 ## Usage
 
 ```python
-from derivatives_pricing import AnalyticEngine, BlackScholes, EuropeanOption, Market, PDEEngine
+from derivatives_pricing import (
+    AnalyticEngine,
+    BlackScholes,
+    EuropeanOption,
+    Market,
+    MonteCarloEngine,
+    PDEEngine,
+)
 
 market = Market(spot=100, rate=0.05, dividend_yield=0.02)
 model = BlackScholes(sigma=0.25)
@@ -19,29 +26,52 @@ call = EuropeanOption(strike=100, expiry=1.5, is_call=True)
 
 analytic = AnalyticEngine(model).price(call, market).value
 pde = PDEEngine(model).price(call, market).value
+mc = MonteCarloEngine(model, scheme="milstein", seed=0).price(call, market)  # value ± std_error
 greeks = AnalyticEngine(model).greeks(call, market)  # delta, gamma, vega, theta, rho, epsilon
 
-print(f"closed form {analytic:.4f} | PDE {pde:.4f} | delta {greeks['delta']:.4f}")
+print(f"closed form {analytic:.4f} | PDE {pde:.4f} | MC {mc.value:.4f} ± {mc.std_error:.4f}")
+print(f"delta {greeks['delta']:.4f}")
 ```
 
 ## Currently supported
 
-| Instrument | Closed form | PDE (Crank-Nicolson) |
-|---|---|---|
-| Forward | all models | Black-Scholes |
-| European call / put | Black-Scholes | Black-Scholes |
-| Cash-or-nothing, asset-or-nothing | Black-Scholes | Black-Scholes |
-| Asian (arithmetic / geometric, fixed / floating) | — | — |
-| Barrier (up / down, in / out) | — | — |
+| Instrument | Closed form | PDE (Crank-Nicolson) | Monte Carlo |
+|---|---|---|---|
+| Forward | all models | Black-Scholes | BS, CEV, Heston |
+| European call / put | Black-Scholes | Black-Scholes | BS, CEV, Heston |
+| Cash-or-nothing, asset-or-nothing | Black-Scholes | Black-Scholes | BS, CEV, Heston |
+| Asian (arithmetic / geometric, fixed / floating) | — | — | BS, CEV, Heston |
+| Barrier (up / down, in / out) | — | — | BS, CEV, Heston |
 
-Greeks: closed-form where available, otherwise central bump-and-reprice; the PDE engine
-reads delta, gamma and theta directly off its grid. Theta is calendar-time ∂V/∂t per year.
+Models: Black-Scholes; CEV, `dS = (r − q)S dt + δ S^β dW` with β ∈ (−1, 1) and absorption
+at zero; Heston stochastic volatility. Asian and barrier options support continuous or
+discrete (n fixings) monitoring.
 
-Asian and barrier payoffs (continuous or discrete monitoring) are defined and tested;
-their pricing arrives with the Monte Carlo engine.
+Greeks: closed-form where available, otherwise central bump-and-reprice (Monte Carlo
+bumps reuse the same random numbers); the PDE engine reads delta, gamma and theta
+directly off its grid. Theta is calendar-time ∂V/∂t per year.
 
-**In progress:** Monte Carlo engine with exact, Euler, Milstein and second-order schemes;
-CEV and Heston models with closed forms (noncentral χ², characteristic function).
+**In progress:** closed forms for CEV (noncentral χ²) and Heston (characteristic
+function), Black-Scholes barrier and geometric Asian formulas, PDE pricing under CEV.
+
+## Monte Carlo
+
+`MonteCarloEngine` supports antithetic variates, control variates (any instrument with
+a closed form under the same model, e.g. a European option for an arithmetic Asian) and
+a Brownian-bridge correction for continuously monitored barriers. A fixed seed makes
+prices reproducible and bumped greeks use common random numbers.
+
+Simulation schemes, with the convergence orders measured in the test suite on geometric
+Brownian motion:
+
+| Scheme | Strong order | Weak order | Models |
+|---|---|---|---|
+| `exact` | — | — | Black-Scholes |
+| `euler` | 0.5 (measured 0.48) | 1 (measured 0.92) | all |
+| `milstein` | 1 (measured 0.92) | 1 | all (Heston: on the variance) |
+| `second_order` (simplified weak order-2.0 Taylor) | 1 | 2 (measured 1.92) | Black-Scholes, CEV |
+
+Heston uses full truncation, so the variance stays usable when the Feller condition fails.
 
 ## PDE solver
 

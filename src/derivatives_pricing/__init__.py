@@ -1,6 +1,12 @@
 """Pricing library for vanilla and exotic derivatives."""
 
-from .engines import AnalyticEngine, PDEEngine, PricingResult, UnsupportedCombination
+from .engines import (
+    AnalyticEngine,
+    MonteCarloEngine,
+    PDEEngine,
+    PricingResult,
+    UnsupportedCombination,
+)
 from .instruments import (
     AsianOption,
     AssetOrNothingOption,
@@ -10,9 +16,12 @@ from .instruments import (
     Forward,
 )
 from .market import Market
-from .models import BlackScholes
+from .models import CEV, BlackScholes, Heston
 
 __all__ = [
+    "CEV",
+    "Heston",
+    "MonteCarloEngine",
     "AnalyticEngine",
     "AsianOption",
     "AssetOrNothingOption",
