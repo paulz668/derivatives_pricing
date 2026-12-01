@@ -61,3 +61,17 @@ def test_pde_bumped_greeks(market):
 def test_pde_rejects_path_dependent(market):
     with pytest.raises(UnsupportedCombination):
         PDEEngine(BS).price(AsianOption(1, True, strike=100), market)
+
+
+@pytest.mark.parametrize("spot", [0.001, 0.5])
+def test_pde_put_near_zero_spot(spot):
+    market = Market(spot, 0.05, 0.02)
+    option = EuropeanOption(100, 1.0, False)
+    pde = PDEEngine(BS)
+    exact = AnalyticEngine(BS)
+    assert pde.price(option, market).value == pytest.approx(
+        exact.price(option, market).value, rel=1e-4
+    )
+    assert pde.greeks(option, market, which=("delta",))["delta"] == pytest.approx(
+        exact.greeks(option, market, which=("delta",))["delta"], rel=1e-3
+    )

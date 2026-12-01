@@ -16,11 +16,17 @@ def _evaluate(fn: ArrayFn, S: np.ndarray) -> np.ndarray:
 
 
 def _cell_average(fn: ArrayFn, S: np.ndarray, samples: int = 32) -> np.ndarray:
-    """Average of ``fn`` over each cell ``[S_j - h/2, S_j + h/2]`` (clipped to the grid)."""
+    """Average of ``fn`` over each interior cell ``[S_j - h/2, S_j + h/2]``.
+
+    Boundary nodes keep their exact values: their cells would extend past the grid, and the
+    degenerate lower boundary row carries its terminal value straight through to t = 0.
+    """
     h = S[1] - S[0]
     offsets = (np.arange(samples) + 0.5) / samples - 0.5
-    points = np.clip(S[:, None] + h * offsets[None, :], S[0], S[-1])
-    return _evaluate(fn, points).mean(axis=1)
+    points = S[1:-1, None] + h * offsets[None, :]
+    averaged = _evaluate(fn, S)
+    averaged[1:-1] = _evaluate(fn, points).mean(axis=1)
+    return averaged
 
 
 def _operator(a: np.ndarray, b: np.ndarray, c: np.ndarray, h: float) -> sp.csr_matrix:

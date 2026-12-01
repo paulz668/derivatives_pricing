@@ -62,3 +62,11 @@ def test_smooth_terminal_averages_over_cells():
     node = np.searchsorted(s_grid, 100)
     assert g[node, -1] == pytest.approx(0.5)
     assert g[node + 1, -1] == 1.0 and g[node - 1, -1] == 0.0
+
+
+def test_smooth_terminal_keeps_boundary_nodes_exact():
+    a, b, c = bs_coefficients()
+    put = lambda S: np.maximum(100 - S, 0)  # noqa: E731
+    g, s_grid, _ = theta_method_pde_solver(a, b, c, put, 0, 400, 1.0, 400, 10, smooth_terminal=True)
+    assert g[0, -1] == 100.0
+    assert g[-1, -1] == 0.0
