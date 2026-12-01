@@ -4,7 +4,7 @@ import pytest
 from derivatives_pricing.engines.analytic import AnalyticEngine
 from derivatives_pricing.engines.base import GREEKS
 from derivatives_pricing.instruments import Forward
-from derivatives_pricing.models.black_scholes_model import BlackScholes
+from derivatives_pricing.models.black_scholes import BlackScholes
 
 F, T = 104.6027859908717, 1.5
 

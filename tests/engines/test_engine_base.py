@@ -5,7 +5,7 @@ from derivatives_pricing.engines.analytic import AnalyticEngine
 from derivatives_pricing.engines.base import GREEKS, PricingResult, UnsupportedCombination
 from derivatives_pricing.instruments import AsianOption
 from derivatives_pricing.market import Market
-from derivatives_pricing.models.black_scholes_model import BlackScholes
+from derivatives_pricing.models.black_scholes import BlackScholes
 
 
 def test_pricing_result_float():
