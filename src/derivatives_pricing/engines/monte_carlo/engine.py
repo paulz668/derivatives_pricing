@@ -22,16 +22,19 @@ from .bridge import survival_probability
 from .estimators import control_variate_estimate, mean_and_se
 
 
-def time_grid(expiry: float, n_steps: int, monitoring: Monitoring = "continuous") -> np.ndarray:
-    """Uniform grid on ``[0, expiry]`` joined with the fixing dates of int ``monitoring``.
+def time_grid(expiry: float, n_steps: int, *monitorings: Monitoring) -> np.ndarray:
+    """Uniform grid on ``[0, expiry]`` joined with the fixing dates of every int monitoring.
 
     Fixings are ``expiry * k / m`` exactly as ``observation_columns`` computes them; uniform
     points within 1e-12 of a fixing are dropped so no near-duplicate steps appear.
     """
     uniform = np.linspace(0.0, expiry, n_steps + 1)
-    if monitoring == "continuous":
+    counts = [m for m in monitorings if m != "continuous"]
+    if not counts:
         return uniform
-    fixings = expiry * np.arange(1, monitoring + 1) / monitoring
+    fixings = np.unique(np.concatenate([expiry * np.arange(1, m + 1) / m for m in counts]))
+    # Different fixing schedules can produce the same date up to rounding: keep one.
+    fixings = fixings[np.concatenate([[True], np.diff(fixings) > 1e-12])]
     near_fixing = np.isclose(uniform[:, None], fixings[None, :], rtol=0.0, atol=1e-12).any(axis=1)
     return np.union1d(uniform[~near_fixing], fixings)
 
@@ -94,8 +97,10 @@ class MonteCarloEngine(Engine):
 
     def simulate(self, instrument: Instrument, market: Market) -> Paths:
         """Paths on the grid this engine uses for ``instrument``."""
-        monitoring = getattr(instrument, "monitoring", "continuous")
-        times = time_grid(instrument.expiry, self.n_steps, monitoring)
+        monitorings = [getattr(instrument, "monitoring", "continuous")]
+        if self.control_variate is not None:
+            monitorings.append(getattr(self.control_variate, "monitoring", "continuous"))
+        times = time_grid(instrument.expiry, self.n_steps, *monitorings)
         return self.model.simulate(market, times, self._normals(times.size - 1), self.scheme)
 
     def _payoffs(self, instrument: Instrument, paths: Paths) -> np.ndarray:

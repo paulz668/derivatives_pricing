@@ -64,3 +64,11 @@ def test_theta_with_control_variate(market, expiry):
     theta = engine.greeks(option, market, which=("theta",))["theta"]
     exact = AnalyticEngine(BS).greeks(option, market, which=("theta",))["theta"]
     assert theta == pytest.approx(exact, rel=1e-2)
+
+
+def test_grid_includes_control_variate_fixings(market):
+    control = AsianOption(1, True, average="geometric", strike=100, monitoring=12)
+    engine = MonteCarloEngine(BS, n_paths=1000, n_steps=10, seed=0, control_variate=control)
+    times = engine.simulate(AsianOption(1, True, strike=100), market).times
+    fixings = np.arange(1, 13) / 12
+    assert np.isclose(times[:, None], fixings[None, :], rtol=0, atol=1e-12).any(axis=0).all()
