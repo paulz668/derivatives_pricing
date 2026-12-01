@@ -7,6 +7,7 @@ __all__ = [
     "GREEKS",
     "AnalyticEngine",
     "Engine",
+    "MonteCarloEngine",
     "PDEEngine",
     "PricingResult",
     "UnsupportedCombination",
