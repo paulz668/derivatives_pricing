@@ -51,3 +51,29 @@ def _check_positive(name: str, value: float) -> None:
 def _check_non_negative(name: str, value: float) -> None:
     if not value >= 0:
         raise ValueError(f"{name} must be non-negative, got {value}")
+
+
+def _check_monitoring(monitoring: object) -> None:
+    if monitoring == "continuous":
+        return
+    if isinstance(monitoring, int | np.integer) and not isinstance(monitoring, bool):
+        if monitoring >= 1:
+            return
+    raise ValueError(f"monitoring must be 'continuous' or an int >= 1, got {monitoring!r}")
+
+
+def observation_columns(times: np.ndarray, expiry: float, monitoring: Monitoring) -> np.ndarray:
+    """Column indices of ``times`` at which the underlying is observed.
+
+    ``"continuous"`` observes every column. An int ``n`` observes the fixing dates
+    ``expiry * k / n`` for ``k = 1..n``, each of which must lie on the time grid.
+    """
+    times = np.asarray(times)
+    if monitoring == "continuous":
+        return np.arange(times.size)
+    fixings = expiry * np.arange(1, monitoring + 1) / monitoring
+    columns = np.abs(times[None, :] - fixings[:, None]).argmin(axis=1)
+    missing = ~np.isclose(times[columns], fixings, rtol=0.0, atol=1e-12)
+    if missing.any():
+        raise ValueError(f"fixing date {fixings[missing][0]} not on time grid")
+    return columns
