@@ -31,10 +31,13 @@ class UnsupportedCombination(TypeError):
     """The engine cannot price this instrument under this model."""
 
     def __init__(self, engine: object, model: object, instrument: object, detail: str = ""):
-        message = (
-            f"{type(engine).__name__} cannot price {type(instrument).__name__} "
-            f"under {type(model).__name__}"
-        )
+        if instrument is None:
+            message = f"{type(engine).__name__} cannot use {type(model).__name__}"
+        else:
+            message = (
+                f"{type(engine).__name__} cannot price {type(instrument).__name__} "
+                f"under {type(model).__name__}"
+            )
         super().__init__(f"{message}: {detail}" if detail else message)
 
 

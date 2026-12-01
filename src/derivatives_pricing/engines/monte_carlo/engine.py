@@ -1,0 +1,90 @@
+"""Monte Carlo pricing engine."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from ...instruments.base import (
+    EuropeanInstrument,
+    Instrument,
+    Monitoring,
+    PathDependentInstrument,
+)
+from ...market import Market
+from ...models.base import Model
+from ...processes.paths import Paths
+from ..base import Engine, PricingResult, UnsupportedCombination
+from .estimators import mean_and_se
+
+
+def time_grid(expiry: float, n_steps: int, monitoring: Monitoring = "continuous") -> np.ndarray:
+    """Uniform grid on ``[0, expiry]`` joined with the fixing dates of int ``monitoring``.
+
+    Fixings are ``expiry * k / m`` exactly as ``observation_columns`` computes them; uniform
+    points within 1e-12 of a fixing are dropped so no near-duplicate steps appear.
+    """
+    uniform = np.linspace(0.0, expiry, n_steps + 1)
+    if monitoring == "continuous":
+        return uniform
+    fixings = expiry * np.arange(1, monitoring + 1) / monitoring
+    near_fixing = np.isclose(uniform[:, None], fixings[None, :], rtol=0.0, atol=1e-12).any(axis=1)
+    return np.union1d(uniform[~near_fixing], fixings)
+
+
+@dataclass(frozen=True)
+class MonteCarloEngine(Engine):
+    """Prices by simulating the model on a time grid and averaging discounted payoffs.
+
+    ``seed=None`` draws one seed at construction and keeps it, so repeated calls (and the
+    bumped prices behind greeks) reuse the same random numbers. With ``antithetic=True``
+    every normal draw is paired with its negation and the standard error is computed on
+    the pair means.
+    """
+
+    model: Model
+    n_paths: int = 100_000
+    n_steps: int = 100
+    scheme: str = "euler"
+    seed: int | None = None
+    antithetic: bool = True
+
+    def __post_init__(self) -> None:
+        if self.seed is None:
+            object.__setattr__(self, "seed", int(np.random.SeedSequence().entropy))
+        if self.n_paths < 2 or self.n_steps < 1:
+            raise ValueError("need n_paths >= 2 and n_steps >= 1")
+        if self.antithetic and self.n_paths % 2:
+            raise ValueError(f"antithetic sampling needs an even n_paths, got {self.n_paths}")
+        if self.scheme not in self.model.schemes:
+            raise UnsupportedCombination(
+                self, self.model, None, f"scheme {self.scheme!r} not in {self.model.schemes}"
+            )
+
+    def _normals(self, n_steps: int) -> np.ndarray:
+        rng = np.random.default_rng(self.seed)
+        shape = (self.n_paths, n_steps, self.model.n_factors)
+        if not self.antithetic:
+            return rng.standard_normal(shape)
+        half = rng.standard_normal((self.n_paths // 2, *shape[1:]))
+        return np.concatenate([half, -half])
+
+    def simulate(self, instrument: Instrument, market: Market) -> Paths:
+        """Paths on the grid this engine uses for ``instrument``."""
+        monitoring = getattr(instrument, "monitoring", "continuous")
+        times = time_grid(instrument.expiry, self.n_steps, monitoring)
+        return self.model.simulate(market, times, self._normals(times.size - 1), self.scheme)
+
+    def _payoffs(self, instrument: Instrument, paths: Paths) -> np.ndarray:
+        if isinstance(instrument, EuropeanInstrument):
+            return instrument.payoff(paths.spot[:, -1])
+        if isinstance(instrument, PathDependentInstrument):
+            return instrument.payoff(paths.spot, paths.times)
+        raise UnsupportedCombination(self, self.model, instrument, "unknown payoff type")
+
+    def price(self, instrument: Instrument, market: Market) -> PricingResult:
+        paths = self.simulate(instrument, market)
+        discounted = market.discount(instrument.expiry) * self._payoffs(instrument, paths)
+        value, std_error = mean_and_se(discounted, self.antithetic)
+        return PricingResult(value, std_error, method=f"mc-{self.scheme}")
