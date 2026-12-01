@@ -1,4 +1,5 @@
 import numpy as np
+
 from . import stochastic_process as sp
 
 
@@ -8,8 +9,7 @@ class GeometricBrownianMotion(sp.StochasticProcess):
 
     def _discretize(self, prev_value, dt, random_normal):
         return prev_value * np.exp(
-            (self.drift - 0.5 * self.diffusion) * dt
-            + np.sqrt(self.diffusion * dt) * random_normal
+            (self.drift - 0.5 * self.diffusion) * dt + np.sqrt(self.diffusion * dt) * random_normal
         )
 
     def _validate_parameters(self):
@@ -38,16 +38,10 @@ class GeometricBrownianMotion(sp.StochasticProcess):
         return self.initial_value * np.exp(self.drift * t)
 
     def variance(self, t):
-        return (
-            self.initial_value**2
-            * np.exp(2 * self.drift * t)
-            * (np.exp(self.diffusion * t) - 1)
-        )
+        return self.initial_value**2 * np.exp(2 * self.drift * t) * (np.exp(self.diffusion * t) - 1)
 
     def skewness(self, t):
-        return (np.exp(self.diffusion * t) + 2) * np.sqrt(
-            np.exp(self.diffusion * t) - 1
-        )
+        return (np.exp(self.diffusion * t) + 2) * np.sqrt(np.exp(self.diffusion * t) - 1)
 
     def kurtosis(self, t):
         return (

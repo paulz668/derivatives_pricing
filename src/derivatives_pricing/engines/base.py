@@ -121,6 +121,8 @@ class Engine(ABC):
         for name in which:
             native = self._native_greek(name, instrument, market)
             result[name] = (
-                float(native) if native is not None else self._bumped_greek(name, instrument, market)
+                float(native)
+                if native is not None
+                else self._bumped_greek(name, instrument, market)
             )
         return result

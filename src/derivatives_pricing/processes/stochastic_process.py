@@ -1,20 +1,15 @@
+from _collections_abc import Callable
+from abc import ABC, abstractmethod
+
 import numpy as np
 import numpy.typing as npt
-
-from abc import ABC, abstractmethod
-from typing import Optional, Union
-from _collections_abc import Callable
 
 
 class StochasticProcess(ABC):
     def __init__(
         self,
-        drift: Union[
-            np.floating, Callable[[np.floating, np.floating], np.floating]
-        ] = 0.0,
-        diffusion: Union[
-            np.floating, Callable[[np.floating, np.floating], np.floating]
-        ] = 1.0,
+        drift: np.floating | Callable[[np.floating, np.floating], np.floating] = 0.0,
+        diffusion: np.floating | Callable[[np.floating, np.floating], np.floating] = 1.0,
         initial_value: np.floating = 1.0,
         dimension: np.integer = 1,
     ):
@@ -43,7 +38,7 @@ class StochasticProcess(ABC):
         n_steps: np.integer,
         dt: np.floating,
         return_times: np.bool_ = False,
-        seed: Optional[np.integer] = None,
+        seed: np.integer | None = None,
     ):
         """
         Simulate paths of the stochastic process
@@ -75,7 +70,7 @@ class StochasticProcess(ABC):
         self,
         prev_value: np.floating,
         dt: np.floating,
-        random_normal: Union[np.floating, npt.ArrayLike],
+        random_normal: np.floating | npt.ArrayLike,
     ):
         """
         Core discretization scheme for the process

@@ -1,4 +1,5 @@
 import numpy as np
+
 from . import stochastic_process as sp
 
 
@@ -23,14 +24,13 @@ class OrnsteinUhlenbeckProcess(sp.StochasticProcess):
         self.sigma = sigma
         self.initial_value = initial_value
         self.dimension = dimension
-        self._validate_parameters
+        self._validate_parameters  # noqa: B018  (never called: fixed in week 2)
 
     def _discretize(self, prev_value, dt, random_normal):
         return (
             1
             + np.exp(-self.k * dt) * (prev_value - 1)
-            + np.sqrt(self.sigma**2 / (2 * self.k) * (1 - np.exp(-2 * self.k * dt)))
-            * random_normal
+            + np.sqrt(self.sigma**2 / (2 * self.k) * (1 - np.exp(-2 * self.k * dt))) * random_normal
         )
 
     def _validate_parameters(self):

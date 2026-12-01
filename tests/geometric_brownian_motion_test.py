@@ -16,9 +16,7 @@ class TestGeometricBrownianMotion:
 
     def test_initialization_custom_params(self):
         """Test initialization with custom parameters"""
-        gbm = GeometricBrownianMotion(
-            drift=0.5, diffusion=2.0, initial_value=5, dimension=3
-        )
+        gbm = GeometricBrownianMotion(drift=0.5, diffusion=2.0, initial_value=5, dimension=3)
         assert gbm.drift == 0.5
         assert gbm.diffusion == 2.0
         assert gbm.dimension == 3
@@ -33,9 +31,7 @@ class TestGeometricBrownianMotion:
         random_normal = np.array([0.5, -0.5])
 
         result = gbm._discretize(prev_value, dt, random_normal)
-        expected = prev_value * np.exp(
-            (0.1 - 0.5 / 2) * dt + np.sqrt(0.5 * dt) * random_normal
-        )
+        expected = prev_value * np.exp((0.1 - 0.5 / 2) * dt + np.sqrt(0.5 * dt) * random_normal)
         np.testing.assert_allclose(result, expected)
 
     # Simulation Tests
@@ -88,9 +84,7 @@ class TestGeometricBrownianMotion:
         """Test skewness calculation is correct"""
         gbm = GeometricBrownianMotion(diffusion=0.5)
         t_values = np.array([0, 1, 2, 5])
-        expected_skewness = (np.exp(0.5 * t_values) + 2) * np.sqrt(
-            np.exp(0.5 * t_values) - 1
-        )
+        expected_skewness = (np.exp(0.5 * t_values) + 2) * np.sqrt(np.exp(0.5 * t_values) - 1)
         np.testing.assert_allclose(gbm.skewness(t_values), expected_skewness)
 
     def test_kurtosis(self):

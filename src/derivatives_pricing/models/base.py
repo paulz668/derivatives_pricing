@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-from abc import ABC
 from collections.abc import Callable
 from typing import ClassVar
 
@@ -12,7 +11,7 @@ from ..market import Market
 Coefficient = Callable[..., object]
 
 
-class Model(ABC):
+class Model:
     """Base class for pricing models. Concrete models are frozen dataclasses."""
 
     #: Name of the field that ``vega`` differentiates with respect to (``None``: no vega).

@@ -23,7 +23,9 @@ def test_in_plus_out_equals_vanilla(grid, direction, barrier, is_call):
     knock_in = BarrierOption(100, barrier, 1, is_call, direction=direction, knock="in")
     knock_out = BarrierOption(100, barrier, 1, is_call, direction=direction, knock="out")
     vanilla = EuropeanOption(100, 1, is_call).payoff(paths[:, -1])
-    np.testing.assert_allclose(knock_in.payoff(paths, times) + knock_out.payoff(paths, times), vanilla)
+    np.testing.assert_allclose(
+        knock_in.payoff(paths, times) + knock_out.payoff(paths, times), vanilla
+    )
 
 
 def test_rebate_paid_when_knocked_out(grid):

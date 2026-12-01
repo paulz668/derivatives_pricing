@@ -121,9 +121,7 @@ def cash_theta(model, option, market):
 @register_greek(BlackScholes, CashOrNothingOption, "rho")
 def cash_rho(model, option, market):
     S, K, T, r, q, sigma, d1, d2, s = _terms(model, option, market)
-    return (
-        option.payout * np.exp(-r * T) * (-T * N(s * d2) + s * phi(d2) * np.sqrt(T) / sigma)
-    )
+    return option.payout * np.exp(-r * T) * (-T * N(s * d2) + s * phi(d2) * np.sqrt(T) / sigma)
 
 
 @register_greek(BlackScholes, CashOrNothingOption, "epsilon")
@@ -163,9 +161,7 @@ def asset_vega(model, option, market):
 def asset_theta(model, option, market):
     S, K, T, r, q, sigma, d1, d2, s = _terms(model, option, market)
     drift_term = np.log(S / K) - (r - q + 0.5 * sigma**2) * T
-    return (
-        S * np.exp(-q * T) * (q * N(s * d1) + s * phi(d1) * drift_term / (2 * sigma * T**1.5))
-    )
+    return S * np.exp(-q * T) * (q * N(s * d1) + s * phi(d1) * drift_term / (2 * sigma * T**1.5))
 
 
 @register_greek(BlackScholes, AssetOrNothingOption, "rho")

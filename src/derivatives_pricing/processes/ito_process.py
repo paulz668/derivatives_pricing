@@ -1,7 +1,8 @@
-import numpy as np
-from . import stochastic_process as sp
-
 from _collections_abc import Callable
+
+import numpy as np
+
+from . import stochastic_process as sp
 
 
 class ItoProcess(sp.StochasticProcess):
@@ -31,15 +32,11 @@ class ItoProcess(sp.StochasticProcess):
         raise NotImplementedError
 
     def _validate_parameters(self):
-        if not isinstance(
-            self.drift, Callable[[np.floating, np.floating], np.floating]
-        ):
+        if not isinstance(self.drift, Callable[[np.floating, np.floating], np.floating]):
             raise ValueError(
                 "Drift term has to be a function taking two floats and returning one float"
             )
-        if not isinstance(
-            self.diffusion, Callable[[np.floating, np.floating], np.floating]
-        ):
+        if not isinstance(self.diffusion, Callable[[np.floating, np.floating], np.floating]):
             raise ValueError(
                 "Diffusion term has to be a function taking two floats and returning one float"
             )

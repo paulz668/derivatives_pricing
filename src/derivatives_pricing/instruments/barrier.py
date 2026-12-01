@@ -56,6 +56,10 @@ class BarrierOption(PathDependentInstrument):
         else:
             hit = observed.min(axis=1) <= self.barrier
         s_T = paths[:, -1]
-        vanilla = np.maximum(s_T - self.strike, 0.0) if self.is_call else np.maximum(self.strike - s_T, 0.0)
+        vanilla = (
+            np.maximum(s_T - self.strike, 0.0)
+            if self.is_call
+            else np.maximum(self.strike - s_T, 0.0)
+        )
         alive = ~hit if self.knock == "out" else hit
         return np.where(alive, vanilla, self.rebate)

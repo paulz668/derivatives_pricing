@@ -3,7 +3,11 @@ import pytest
 
 from derivatives_pricing.engines.analytic import AnalyticEngine
 from derivatives_pricing.engines.base import GREEKS
-from derivatives_pricing.instruments import AssetOrNothingOption, CashOrNothingOption, EuropeanOption
+from derivatives_pricing.instruments import (
+    AssetOrNothingOption,
+    CashOrNothingOption,
+    EuropeanOption,
+)
 from derivatives_pricing.market import Market
 from derivatives_pricing.models.black_scholes import BlackScholes
 
@@ -23,12 +27,27 @@ def make(kind, is_call, strike=K, expiry=T):
 # Price/delta/vega from the original test suite; thetas recomputed with mpmath as
 # -dV/dT (calendar theta). The old suite had the binary theta signs flipped.
 REFERENCE = {
-    ("european", True): (13.806724108166861, 0.599672509422313, 45.32892985676749, -4.886092144255886),
-    ("european", False): (9.536519386171328, -0.37077302412619517, 45.32892985676749, -2.188265779710138),
+    ("european", True): (
+        13.806724108166861,
+        0.599672509422313,
+        45.32892985676749,
+        -4.886092144255886,
+    ),
+    ("european", False): (
+        9.536519386171328,
+        -0.37077302412619517,
+        45.32892985676749,
+        -2.188265779710138,
+    ),
     ("cash", True): (46.16052683406444, 1.2087714628471327, -44.42235125963212, 2.383574558131168),
     ("cash", False): (46.61382179879085, -1.2087714628471327, 44.42235125963212, 2.255142873511597),
     ("asset", True): (59.9672509422313, 1.808443972269446, 0.9065785971353437, -2.502517586124718),
-    ("asset", False): (37.07730241261952, -0.8379984387209378, -0.9065785971353437, 4.443408653221734),
+    ("asset", False): (
+        37.07730241261952,
+        -0.8379984387209378,
+        -0.9065785971353437,
+        4.443408653221734,
+    ),
 }
 
 

@@ -1,4 +1,5 @@
 import numpy as np
+
 from . import stochastic_process as sp
 
 
@@ -8,9 +9,7 @@ class BrownianMotion(sp.StochasticProcess):
         super().__init__(drift, diffusion, self.initial_value, dimension)
 
     def _discretize(self, prev_value, dt, random_normal):
-        return (
-            prev_value + self.drift * dt + np.sqrt(self.diffusion * dt) * random_normal
-        )
+        return prev_value + self.drift * dt + np.sqrt(self.diffusion * dt) * random_normal
 
     def _validate_parameters(self):
         return super()._validate_parameters()
