@@ -16,7 +16,7 @@ from ...market import Market
 from ...models.base import Model
 from ...processes.paths import Paths
 from ..base import Engine, PricingResult, UnsupportedCombination
-from .estimators import mean_and_se
+from .estimators import control_variate_estimate, mean_and_se
 
 
 def time_grid(expiry: float, n_steps: int, monitoring: Monitoring = "continuous") -> np.ndarray:
@@ -40,7 +40,8 @@ class MonteCarloEngine(Engine):
     ``seed=None`` draws one seed at construction and keeps it, so repeated calls (and the
     bumped prices behind greeks) reuse the same random numbers. With ``antithetic=True``
     every normal draw is paired with its negation and the standard error is computed on
-    the pair means.
+    the pair means. ``control_variate`` is an instrument with a closed-form price under the
+    same model (e.g. a European option for an arithmetic Asian), evaluated on the same paths.
     """
 
     model: Model
@@ -49,6 +50,7 @@ class MonteCarloEngine(Engine):
     scheme: str = "euler"
     seed: int | None = None
     antithetic: bool = True
+    control_variate: Instrument | None = None
 
     def __post_init__(self) -> None:
         if self.seed is None:
@@ -84,7 +86,23 @@ class MonteCarloEngine(Engine):
         raise UnsupportedCombination(self, self.model, instrument, "unknown payoff type")
 
     def price(self, instrument: Instrument, market: Market) -> PricingResult:
+        control = self.control_variate
+        if control is not None and not np.isclose(control.expiry, instrument.expiry):
+            raise ValueError(
+                f"control variate expiry {control.expiry} differs from "
+                f"instrument expiry {instrument.expiry}"
+            )
         paths = self.simulate(instrument, market)
-        discounted = market.discount(instrument.expiry) * self._payoffs(instrument, paths)
-        value, std_error = mean_and_se(discounted, self.antithetic)
-        return PricingResult(value, std_error, method=f"mc-{self.scheme}")
+        discount = market.discount(instrument.expiry)
+        discounted = discount * self._payoffs(instrument, paths)
+        if control is None:
+            value, std_error = mean_and_se(discounted, self.antithetic)
+            return PricingResult(value, std_error, method=f"mc-{self.scheme}")
+        from ..analytic import AnalyticEngine  # local import: analytic is optional here
+
+        control_price = AnalyticEngine(self.model).price(control, market).value
+        control_payoffs = discount * self._payoffs(control, paths)
+        value, std_error = control_variate_estimate(
+            discounted, control_payoffs, control_price, self.antithetic
+        )
+        return PricingResult(value, std_error, method=f"mc-{self.scheme}-cv")
