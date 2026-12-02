@@ -126,3 +126,15 @@ def test_greeks_fall_back_to_bump(market):
         price(option, market.bumped(spot=100 + h)) - price(option, market.bumped(spot=100 - h))
     ) / (2 * h)
     assert greeks["delta"] == pytest.approx(bumped, rel=1e-8)
+
+
+@pytest.mark.parametrize("direction,spot,level", [("up", 105.0, 100.0), ("down", 95.0, 100.0)])
+@pytest.mark.parametrize("knock", ["in", "out"])
+def test_bgk_rejects_spot_beyond_barrier(direction, spot, level, knock):
+    # With discrete fixings in (0, T], spot beyond the barrier today is not a knock-out yet,
+    # and BGK has no formula for it: refuse instead of returning the breached value.
+    from derivatives_pricing.engines.base import UnsupportedCombination
+
+    option = BarrierOption(110, level, T, False, direction=direction, knock=knock, monitoring=12)
+    with pytest.raises(UnsupportedCombination, match="beyond the barrier"):
+        price(option, Market(spot, 0.05, 0.02))

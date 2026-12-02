@@ -12,7 +12,9 @@ the barrier shifted by the Broadie-Glasserman-Kou (1997) continuity correction,
 ``H exp(+-0.5826 sigma sqrt(T / m))`` — an approximation, reported as "analytic-bgk". Its
 error shrinks as ``m`` grows; with few fixings it can be several percent when the payoff is
 large near the barrier (up-and-out calls, down-and-out puts: ~5% at m = 12, ~1% at m = 250
-in the test suite's example).
+in the test suite's example). It is also unreliable when spot is within about one step's
+standard deviation of the barrier (~30% error one percent from it with 12 fixings), and
+undefined when spot is already beyond it (raises).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from ...market import Market
 from ...models.black_scholes import BlackScholes
 from ..base import PricingResult
 from .black_scholes import european_price
-from .registry import register_price
+from .registry import UnsupportedTerms, register_price
 
 BGK_BETA = 0.5826  # -zeta(1/2) / sqrt(2 pi)
 
@@ -70,6 +72,12 @@ def barrier_price(model: BlackScholes, option: BarrierOption, market: Market) ->
     r, q, sigma = market.rate, market.dividend_yield, model.sigma
     H, method = option.barrier, "analytic"
     if option.monitoring != "continuous":
+        beyond = S >= H if option.direction == "up" else S <= H
+        if beyond:
+            raise UnsupportedTerms(
+                "spot is beyond the barrier: with discrete fixings in (0, T] the option is not "
+                "knocked yet, and the BGK approximation does not cover this case"
+            )
         shift = BGK_BETA * sigma * np.sqrt(T / option.monitoring)
         H = H * np.exp(shift if option.direction == "up" else -shift)
         method = "analytic-bgk"
