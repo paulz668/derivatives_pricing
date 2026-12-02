@@ -25,6 +25,7 @@ from scipy.stats import ncx2
 
 from ...instruments.vanilla import EuropeanOption, Forward
 from ...market import Market
+from ...models.black_scholes import BlackScholes
 from ...models.cev import CEV
 from .black_scholes import european_price
 from .registry import UnsupportedTerms, register_price
@@ -65,6 +66,10 @@ def schroder_price(
     return max(float(value), 0.0)
 
 
+#: Below this |elasticity| the closed form delegates to Black-Scholes at the local volatility.
+TINY_ELASTICITY = 1e-6
+
+
 def _variance_scale(T: float, r: float, q: float, delta: float, k: float) -> float:
     """``v = delta^2 (e^{2(r-q) k T} - 1) / (2 (r-q) k)`` (``delta^2 T`` if ``r = q``)."""
     rate = 2.0 * (r - q) * k
@@ -101,6 +106,11 @@ def positive_elasticity_put(
 def cev_european_price(model: CEV, option: EuropeanOption, market: Market) -> float:
     if model.elasticity == 0:
         return european_price(model.black_scholes, option, market)
+    if abs(model.elasticity) < TINY_ELASTICITY:
+        # The noncentral chi-square cannot be evaluated this close to Black-Scholes; the error
+        # of Black-Scholes at the spot's local volatility is O(beta) there.
+        sigma = model.scale * market.spot**model.elasticity
+        return european_price(BlackScholes(sigma), option, market)
     if model.elasticity > 0:
         # Strict local martingale: price by expectation. The put is bounded; the call follows
         # from E[(S - K)^+] - E[(K - S)^+] = E[S_T] - K, not from put-call parity.

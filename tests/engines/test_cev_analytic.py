@@ -231,3 +231,12 @@ def test_forward_greeks_follow_the_model_price(market):
     assert engine.greeks(forward, market, which=("delta",))["delta"] == pytest.approx(
         bumped, rel=1e-6
     )
+
+
+@pytest.mark.parametrize("beta", [-1e-8, 1e-8])
+def test_tiny_elasticity_delegates_to_black_scholes(market, beta):
+    model, option = CEV(0.25, beta), EuropeanOption(100, 1.0, True)
+    sigma = 0.25 * 100**beta  # local volatility at the spot
+    assert price(model, option, market) == pytest.approx(
+        price(BlackScholes(sigma), option, market), rel=1e-6
+    )
