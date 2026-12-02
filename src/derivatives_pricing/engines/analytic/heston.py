@@ -11,21 +11,32 @@ Schoutens & Tistaert (2007), "The little Heston trap", which stays continuous in
     D    = (beta - d) / xi^2 (1 - e^{-dT}) / (1 - g e^{-dT})
     phi  = exp(i u (ln S + (r - q) T) + C + D v0)
 
-Prices follow from Gil-Pelaez inversion: ``call = S e^{-qT} P1 - K e^{-rT} P2`` with
-``P1, P2`` the exercise probabilities under the share and money-market measures.
+Prices follow from Lewis's (2001) single-integral formula. With ``psi`` the characteristic
+function of ``ln(S_T / F)`` and ``k = ln(S / K) + (r - q) T``::
+
+    I    = sqrt(S K) e^{-(r + q) T / 2} / pi * int_0^inf Re[e^{i u k} psi(u - i/2)] / (u^2 + 1/4) du
+    call = S e^{-qT} - I,    put = K e^{-rT} - I
+
+The integrand decays like ``1/u^2`` even when ``psi`` barely decays (little total variance,
+short expiries), where the Gil-Pelaez integrals ``int Re[...] / u`` are slowly decaying and
+oscillatory and quadrature silently fails. The quadrature error estimate is checked against a
+price tolerance. When adaptive quadrature cannot meet it (very little total variance: ``psi``
+then decays only like ``exp(-c u)`` with tiny ``c`` and the integrand oscillates for tens of
+thousands of periods), a vectorised composite Gauss-Legendre rule on unit panels integrates
+out to where ``|psi| < 1e-12``; ``|psi(u - i/2)| <= E[(S_T / F)^(1/2)] <= 1`` bounds the
+remaining tail. Two node counts must agree, otherwise the price raises instead of being
+returned.
 """
 
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
-from scipy.integrate import IntegrationWarning, quad
+from scipy.integrate import quad
 
 from ...instruments.vanilla import EuropeanOption
 from ...market import Market
 from ...models.heston import Heston
-from .registry import register_price
+from .registry import UnsupportedTerms, register_price
 
 
 def heston_characteristic_function(u, model: Heston, market: Market, T: float):
@@ -42,40 +53,51 @@ def heston_characteristic_function(u, model: Heston, market: Market, T: float):
     return np.exp(1j * u * drift + C + D * v0)
 
 
-def _exercise_probability(integrand) -> float:
-    # Tight tolerances first: the probability is multiplied by the strike, so quad's default
-    # absolute tolerance (~1.5e-8) would allow price errors of ~1e-6. When round-off makes
-    # them unreachable (e.g. vol-of-vol -> 0, where kappa theta / xi^2 is huge), fall back to
-    # standard tolerances; any warning from that attempt is left visible.
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", IntegrationWarning)
-            value, _ = quad(integrand, 0.0, np.inf, limit=500, epsabs=1e-13, epsrel=1e-11)
-    except IntegrationWarning:
-        value, _ = quad(integrand, 0.0, np.inf, limit=500, epsabs=1e-10, epsrel=1e-8)
-    return 0.5 + value / np.pi
+def _dense_lewis_integral(integrand, psi_abs) -> float:
+    """Composite Gauss-Legendre on unit panels of ``[0, U]``, ``U`` grown until ``|psi|`` is
+    negligible; computed with 16 and 24 nodes, which must agree."""
+    upper = 1024.0
+    while psi_abs(np.linspace(upper - 1.0, upper, 32)).max() > 1e-12:
+        upper *= 2.0
+        if upper > 2**19:
+            raise UnsupportedTerms("Heston characteristic function decays too slowly to invert")
+    estimates = []
+    for n_nodes in (16, 24):
+        nodes, weights = np.polynomial.legendre.leggauss(n_nodes)
+        total = 0.0
+        for start in np.arange(0.0, upper, 65536.0):  # chunks bound the memory use
+            left = np.arange(start, min(start + 65536.0, upper))[:, None]
+            points = left + 0.5 * (nodes[None, :] + 1.0)
+            total += 0.5 * float((integrand(points) * weights[None, :]).sum())
+        estimates.append(total)
+    return estimates[1], abs(estimates[1] - estimates[0])
 
 
 @register_price(Heston, EuropeanOption)
 def heston_european_price(model: Heston, option: EuropeanOption, market: Market) -> float:
     S, K, T = market.spot, option.strike, option.expiry
-    log_k = np.log(K)
-    forward = S * np.exp((market.rate - market.dividend_yield) * T)  # phi(-i)
+    r, q = market.rate, market.dividend_yield
+    log_forward = np.log(S) + (r - q) * T
+    k = log_forward - np.log(K)
 
-    def share_integrand(u):
-        phi = heston_characteristic_function(u - 1j, model, market, T)
-        return (np.exp(-1j * u * log_k) * phi / (1j * u * forward)).real
+    def psi(z):
+        return heston_characteristic_function(z, model, market, T) * np.exp(-1j * z * log_forward)
 
-    def money_integrand(u):
-        phi = heston_characteristic_function(u, model, market, T)
-        return (np.exp(-1j * u * log_k) * phi / (1j * u)).real
+    def integrand(u):
+        return (np.exp(1j * u * k) * psi(u - 0.5j)).real / (u**2 + 0.25)
 
-    p1, p2 = _exercise_probability(share_integrand), _exercise_probability(money_integrand)
-    call = S * np.exp(-market.dividend_yield * T) * p1 - K * np.exp(-market.rate * T) * p2
-    if call < -1e-10:
-        raise ValueError(f"negative Heston call price {call}: numerical integration failed")
-    call = max(call, 0.0)
-    if option.is_call:
-        return call
-    put = call - S * np.exp(-market.dividend_yield * T) + K * np.exp(-market.rate * T)
-    return max(put, 0.0)
+    prefactor = np.sqrt(S * K) * np.exp(-0.5 * (r + q) * T) / np.pi
+    tolerance = 1e-9 * max(S, K)
+    integral, abserr, *_ = quad(
+        integrand, 0.0, np.inf, limit=1000, epsabs=1e-12, epsrel=1e-12, full_output=1
+    )
+    if not np.isfinite(integral) or prefactor * abserr > tolerance:
+        integral, abserr = _dense_lewis_integral(integrand, lambda u: np.abs(psi(u - 0.5j)))
+        if not np.isfinite(integral) or prefactor * abserr > tolerance:
+            raise UnsupportedTerms(
+                f"Heston quadrature did not converge (error estimate {prefactor * abserr:.2e})"
+            )
+    value = (S * np.exp(-q * T) if option.is_call else K * np.exp(-r * T)) - prefactor * integral
+    if value < -tolerance:
+        raise UnsupportedTerms(f"Heston quadrature gave a negative price {value:.2e}")
+    return max(value, 0.0)

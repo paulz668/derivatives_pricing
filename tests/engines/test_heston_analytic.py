@@ -66,3 +66,60 @@ def test_greeks_default_skips_vega(market):
 
 def test_v0_sensitivity(market):
     assert AnalyticEngine(MODEL).sensitivity(EuropeanOption(100, 1.0, True), market, "v0") > 0
+
+
+@pytest.mark.parametrize(
+    "v0,expiry",
+    [(0.0, 0.01), (1e-3, 0.03)],
+)
+def test_small_total_variance_is_not_garbage(v0, expiry):
+    # With little variance to accumulate, a K = 250 call on S = 100 is worth (almost) nothing,
+    # and the put is (almost exactly) its intrinsic forward value.
+    model = Heston(v0=v0, kappa=2.0, theta=0.04, xi=1.0, rho=-0.9)
+    market = Market(100, 0.03)
+    call = price(model, EuropeanOption(250, expiry, True), market)
+    put = price(model, EuropeanOption(250, expiry, False), market)
+    assert 0 <= call < 1e-4
+    assert put == pytest.approx(250 * np.exp(-0.03 * expiry) - 100, abs=1e-4)
+
+
+@pytest.mark.parametrize("rho", [-1.0, 1.0])
+@pytest.mark.parametrize("strike", [40.0, 160.0])
+def test_deep_out_of_the_money_short_dated(market, rho, strike):
+    model = Heston(v0=0.04, kappa=2.0, theta=0.04, xi=0.5, rho=rho)
+    for is_call in (True, False):
+        value = price(model, EuropeanOption(strike, 0.02, is_call), market)
+        assert np.isfinite(value) and value >= 0
+
+
+@pytest.mark.parametrize("strike", [80.0, 100.0, 125.0])
+def test_matches_gil_pelaez_on_standard_parameters(market, strike):
+    # Independent inversion (Gil-Pelaez) with the same characteristic function.
+    from scipy.integrate import quad
+
+    from derivatives_pricing.engines.analytic.heston import heston_characteristic_function
+
+    T, log_k = 1.0, np.log(strike)
+    forward = 100 * np.exp((0.05 - 0.02) * T)
+
+    def probability(shift, scale):
+        def integrand(u):
+            phi = heston_characteristic_function(u - shift, MODEL, market, T)
+            return (np.exp(-1j * u * log_k) * phi / (1j * u * scale)).real
+
+        return 0.5 + quad(integrand, 0, np.inf, limit=500, epsabs=1e-13, epsrel=1e-11)[0] / np.pi
+
+    expected = 100 * np.exp(-0.02 * T) * probability(1j, forward) - strike * np.exp(
+        -0.05 * T
+    ) * probability(0, 1)
+    assert price(MODEL, EuropeanOption(strike, T, True), market) == pytest.approx(
+        expected, rel=1e-8
+    )
+
+
+def test_degenerate_variance_raises_instead_of_guessing():
+    # v0 = 0 and T = 0.001: almost no variance accrues, the characteristic function barely
+    # decays and cannot be inverted reliably, so pricing must fail loudly.
+    model = Heston(v0=0.0, kappa=2.0, theta=0.04, xi=1.0, rho=-0.9)
+    with pytest.raises(UnsupportedCombination, match="decays too slowly"):
+        price(model, EuropeanOption(110, 0.001, True), Market(100, 0.03))
