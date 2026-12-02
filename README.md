@@ -6,7 +6,26 @@ A Python library for pricing vanilla and exotic derivatives. Contracts, market d
 models and pricing methods are kept separate: an **instrument** only knows its contract
 terms and payoff, a **model** only knows its dynamics, and an **engine** (closed form,
 finite-difference PDE, Monte Carlo) prices any instrument it supports under any model.
-Every price is cross-checked against a second method in the test suite.
+Every pricing method is cross-checked against a second one in the test suite.
+
+<p align="center">
+  <img src="docs/images/scheme_orders.png" alt="Strong and weak error against step size for the Euler, Milstein and second-order schemes, with fitted convergence orders" width="860">
+</p>
+
+**Simulation schemes converge at their theoretical rates**, measured on geometric Brownian
+motion against the exact solution: Euler at strong order ½ and weak order 1, Milstein at
+strong order 1, the simplified second-order scheme at weak order 2.
+
+<p align="center">
+  <img src="docs/images/heston_smile.png" alt="Implied volatility against strike for Heston prices with three correlations, against a flat Black-Scholes line" width="560">
+</p>
+
+**The Heston smile from the characteristic-function closed form**: the correlation between
+price and variance turns the smile into a skew.
+
+More in the [pricing tour notebook](examples/pricing_tour.ipynb): the three engines agreeing
+under every model, Monte Carlo variance reduction, PDE convergence, CEV regimes (including the
+β > 0 bubble) and barrier options.
 
 ## Usage
 
@@ -84,7 +103,7 @@ Each model's default scheme is its first: `exact` for Black-Scholes and CEV, `eu
 for Heston. For CEV, Milstein's and the second-order scheme's correction terms are
 unbounded near the absorbing zero below those elasticities, and every discretisation
 scheme is biased when absorption is likely — the exact sampler is the reference there
-(it is exact for any step size, so use few steps; its Poisson inversion is slow).
+(it is exact for any step size, so use few steps).
 Heston uses full truncation, so the variance stays usable when the Feller condition fails.
 
 ## Verification
@@ -121,8 +140,10 @@ returning a number.
 `g_t + a(S) g_SS + b(S) g_S + c(S) g = 0` with the θ-method on a uniform grid. The
 lower boundary is degenerate (`a = 0`, no inflow), so it needs no boundary data; the
 upper boundary assumes linearity. For CEV the lower boundary is absorbing instead (its
-local volatility blows up at zero for β < 0). Rannacher time-stepping and cell-averaged terminal
-conditions keep second-order convergence for kinked and discontinuous payoffs.
+local volatility blows up at zero for β < 0); for β > 0 the engine prices the bounded part of
+the payoff with a zero-slope upper boundary and adds the closed-form E[S_T]. Rannacher
+time-stepping and cell-averaged terminal conditions keep second-order convergence for kinked
+and discontinuous payoffs (see `docs/images/pde_convergence.png`).
 
 ## Development
 
@@ -130,4 +151,7 @@ conditions keep second-order convergence for kinked and discontinuous payoffs.
 pip install -e ".[dev]"
 pytest
 ruff check . && ruff format --check .
+
+pip install -e ".[examples]" && python examples/build_pricing_tour.py   # regenerate the notebook
+pip install -e ".[docs]" && sphinx-build -W -b html docs/_source docs/_build/html   # API docs
 ```

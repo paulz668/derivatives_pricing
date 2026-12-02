@@ -36,3 +36,11 @@ def test_public_names_exported():
         "BarrierOption",
     ]:
         assert name in dp.__all__ and hasattr(dp, name), name
+
+
+def test_readme_images_exist():
+    images = re.findall(r"\]\((docs/images/[^)]+\.png)\)", README.read_text())
+    assert {"docs/images/scheme_orders.png", "docs/images/heston_smile.png"} <= set(images)
+    for image in images:
+        assert (README.parent / image).is_file(), image
+    assert "examples/pricing_tour.ipynb" in README.read_text()
