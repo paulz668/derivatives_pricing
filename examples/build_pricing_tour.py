@@ -435,9 +435,10 @@ def build_notebook():
         "display_name": "Python 3",
         "language": "python",
     }
-    for kind, source in build_cells():
+    for index, (kind, source) in enumerate(build_cells()):
         make = nbformat.v4.new_markdown_cell if kind == "markdown" else nbformat.v4.new_code_cell
-        notebook.cells.append(make(source))
+        # Deterministic cell ids, so regenerating the notebook does not churn the diff.
+        notebook.cells.append(make(source, id=f"cell-{index:02d}"))
     return notebook
 
 
@@ -447,7 +448,11 @@ def main() -> None:
 
     notebook = build_notebook()
     NotebookClient(
-        notebook, timeout=600, kernel_name="python3", resources={"metadata": {"path": str(HERE)}}
+        notebook,
+        timeout=600,
+        kernel_name="python3",
+        resources={"metadata": {"path": str(HERE)}},
+        record_timing=False,  # no timestamps: rebuilds are byte-identical
     ).execute()
     nbformat.write(notebook, NOTEBOOK)
     print(f"wrote {NOTEBOOK}")

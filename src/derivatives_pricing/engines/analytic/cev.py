@@ -66,7 +66,7 @@ def schroder_price(
     return max(float(value), 0.0)
 
 
-#: Below this |elasticity| the closed form delegates to Black-Scholes at the local volatility.
+#: Below this absolute elasticity the closed form delegates to Black-Scholes at the local vol.
 TINY_ELASTICITY = 1e-6
 
 
