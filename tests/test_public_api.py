@@ -39,7 +39,8 @@ def test_public_names_exported():
 
 
 def test_readme_images_exist():
-    images = re.findall(r"\]\((docs/images/[^)]+\.png)\)", README.read_text())
+    # Markdown ![..](path) or HTML <img src="path">
+    images = re.findall(r'(?:\]\(|src=")(docs/images/[^)"]+\.png)', README.read_text())
     assert {"docs/images/scheme_orders.png", "docs/images/heston_smile.png"} <= set(images)
     for image in images:
         assert (README.parent / image).is_file(), image
