@@ -66,8 +66,21 @@ def schroder_price(
     return max(float(value), 0.0)
 
 
-#: Below this absolute elasticity the closed form delegates to Black-Scholes at the local vol.
-TINY_ELASTICITY = 1e-6
+#: Above this noncentrality the noncentral chi-square is unreliable (errors reach ~80% from
+#: ~1e10; accurate to ~1e-7 below 1e9). It happens only for elasticity very close to 0, where
+#: Black-Scholes at the spot's local volatility is accurate to O(beta).
+MAX_NONCENTRALITY = 1e9
+
+
+def _noncentralities(model: CEV, option: EuropeanOption, market: Market) -> tuple[float, float]:
+    """Hull's ``a`` (strike) and ``c`` (forward) noncentralities for this model and option."""
+    S, K, T = market.spot, option.strike, option.expiry
+    r, q = market.rate, market.dividend_yield
+    k = 1.0 - model.exponent
+    v = _variance_scale(T, r, q, model.scale, k)
+    a = K ** (2 * k) / (k**2 * v)
+    c = (S * np.exp((r - q) * T)) ** (2 * k) / (k**2 * v)
+    return float(a), float(c)
 
 
 def _variance_scale(T: float, r: float, q: float, delta: float, k: float) -> float:
@@ -106,9 +119,9 @@ def positive_elasticity_put(
 def cev_european_price(model: CEV, option: EuropeanOption, market: Market) -> float:
     if model.elasticity == 0:
         return european_price(model.black_scholes, option, market)
-    if abs(model.elasticity) < TINY_ELASTICITY:
-        # The noncentral chi-square cannot be evaluated this close to Black-Scholes; the error
-        # of Black-Scholes at the spot's local volatility is O(beta) there.
+    if max(_noncentralities(model, option, market)) > MAX_NONCENTRALITY:
+        # Too close to Black-Scholes for the noncentral chi-square: use Black-Scholes at the
+        # spot's local volatility (error O(beta)).
         sigma = model.scale * market.spot**model.elasticity
         return european_price(BlackScholes(sigma), option, market)
     if model.elasticity > 0:

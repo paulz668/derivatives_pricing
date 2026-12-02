@@ -111,6 +111,11 @@ class CEV(Model):
         z0 = market.spot ** (-2 * beta) / (self.scale * beta) ** 2
         return float(forward * gammainc(1.0 / (2 * beta), z0 / (2 * tau)))
 
+    def default_bump(self, param: str) -> float | None:
+        # Elasticity bumps must step well clear of 0, where the closed form switches to the
+        # Black-Scholes limit: 1e-3 keeps the O(h^2) error small and the noncentrality moderate.
+        return 1e-3 if param == "elasticity" else None
+
     def factors(self, scheme: str) -> int:
         if self.elasticity == 0:
             return 1

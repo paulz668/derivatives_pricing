@@ -34,6 +34,11 @@ class Model:
         """Coefficients ``(a, b, c)`` of ``g_t + a g_SS + b g_S + c g = 0``, or ``None``."""
         return None
 
+    def default_bump(self, param: str) -> float | None:
+        """Bump size for finite-difference sensitivities to ``param``, or ``None`` for the
+        engine's default."""
+        return None
+
     def expected_terminal(self, market: Market, T: float) -> float:
         """``E[S_T]`` under the risk-neutral measure: the forward, for martingale models."""
         return float(market.spot * np.exp((market.rate - market.dividend_yield) * T))

@@ -87,6 +87,8 @@ class Engine(ABC):
         """Central-difference derivative of the price with respect to ``param``."""
         x = self._current(instrument, market, param)
         if h is None:
+            h = self.model.default_bump(param)
+        if h is None:
             h = self._spot_bump("delta", x) if param == "spot" else 1e-5 * max(1.0, abs(x))
         up = self._bumped_value(instrument, market, param, x + h)
         down = self._bumped_value(instrument, market, param, x - h)
