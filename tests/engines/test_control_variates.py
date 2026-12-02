@@ -4,7 +4,7 @@ import pytest
 from derivatives_pricing.engines.base import UnsupportedCombination
 from derivatives_pricing.engines.monte_carlo import MonteCarloEngine
 from derivatives_pricing.engines.monte_carlo.estimators import control_variate_estimate
-from derivatives_pricing.instruments import AsianOption, EuropeanOption
+from derivatives_pricing.instruments import AsianOption, CashOrNothingOption, EuropeanOption
 from derivatives_pricing.models import CEV, BlackScholes
 
 BS = BlackScholes(0.25)
@@ -38,8 +38,9 @@ def test_arithmetic_asian_with_european_cv(market):
 
 
 def test_cv_without_closed_form_raises(market):
+    # No closed form for a CEV digital, so it cannot serve as a control variate.
     engine = MonteCarloEngine(
-        CEV(2.0, 0.5), n_paths=1000, n_steps=5, control_variate=EuropeanOption(100, 1, True)
+        CEV(2.0, 0.5), n_paths=1000, n_steps=5, control_variate=CashOrNothingOption(100, 1, True)
     )
     with pytest.raises(UnsupportedCombination):
         engine.price(AsianOption(1, True, strike=100), market)
