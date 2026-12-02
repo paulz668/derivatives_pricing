@@ -94,4 +94,5 @@ def barrier_price(model: BlackScholes, option: BarrierOption, market: Market) ->
         value = knock_out + rebate * (1.0 - survival)
     else:
         value = vanilla - knock_out + rebate * survival
-    return PricingResult(float(value), method=method)
+    # Knock-in = vanilla - knock-out can round to a tiny negative (e.g. -5e-181).
+    return PricingResult(max(float(value), 0.0), method=method)

@@ -138,3 +138,13 @@ def test_bgk_rejects_spot_beyond_barrier(direction, spot, level, knock):
     option = BarrierOption(110, level, T, False, direction=direction, knock=knock, monitoring=12)
     with pytest.raises(UnsupportedCombination, match="beyond the barrier"):
         price(option, Market(spot, 0.05, 0.02))
+
+
+def test_barrier_prices_never_negative(market):
+    cases = itertools.product(
+        ("up", "down"), ("in", "out"), (True, False), (50, 100, 150), (0.01, 1.0)
+    )
+    for direction, knock, is_call, strike, expiry in cases:
+        level = 120.0 if direction == "up" else 80.0
+        option = BarrierOption(strike, level, expiry, is_call, direction=direction, knock=knock)
+        assert price(option, market) >= 0, (direction, knock, is_call, strike, expiry)

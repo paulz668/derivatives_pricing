@@ -123,3 +123,29 @@ def test_degenerate_variance_raises_instead_of_guessing():
     model = Heston(v0=0.0, kappa=2.0, theta=0.04, xi=1.0, rho=-0.9)
     with pytest.raises(UnsupportedCombination, match="decays too slowly"):
         price(model, EuropeanOption(110, 0.001, True), Market(100, 0.03))
+
+
+def test_deep_out_of_the_money_put_is_accurate(market):
+    # Priced directly by Lewis's formula (not by parity from a deep-ITM call), so a tiny put
+    # carries no cancellation noise; reference: independent Gil-Pelaez inversion.
+    from scipy.integrate import quad
+
+    from derivatives_pricing.engines.analytic.heston import heston_characteristic_function
+
+    K, T = 40.0, 0.25
+    log_k, forward = np.log(K), 100 * np.exp((0.05 - 0.02) * T)
+
+    def probability(shift, scale):
+        def integrand(u):
+            phi = heston_characteristic_function(u - shift, MODEL, market, T)
+            return (np.exp(-1j * u * log_k) * phi / (1j * u * scale)).real
+
+        value = quad(integrand, 0, np.inf, limit=1000, epsabs=1e-14, epsrel=1e-13)[0]
+        return 0.5 + value / np.pi
+
+    expected = K * np.exp(-0.05 * T) * (1 - probability(0, 1)) - 100 * np.exp(-0.02 * T) * (
+        1 - probability(1j, forward)
+    )
+    put = price(MODEL, EuropeanOption(K, T, False), market)
+    assert put >= 0
+    assert put == pytest.approx(expected, abs=1e-11)

@@ -84,3 +84,10 @@ def test_cev_pde_positive_beta_greeks(market):
     exact = AnalyticEngine(cev).greeks(option, market, which=which)
     for name in which:
         assert pde[name] == pytest.approx(exact[name], rel=1e-2), name
+
+
+def test_elasticity_sensitivity_at_zero_does_not_cross_regimes(market):
+    option = EuropeanOption(100, 1.0, True)
+    at_zero = PDEEngine(CEV(0.25, 0.0)).sensitivity(option, market, "elasticity")
+    below = AnalyticEngine(CEV(0.25 * 100**1e-3, -1e-3)).sensitivity(option, market, "elasticity")
+    assert at_zero == pytest.approx(below, rel=0.02)
