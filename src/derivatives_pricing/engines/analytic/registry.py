@@ -48,8 +48,9 @@ def lookup_price(model: Model, instrument: Instrument) -> Formula | None:
 
 
 def lookup_greek(model: Model, instrument: Instrument, name: str) -> Formula | None:
+    """Closed-form greek registered for the same model class that supplies the price, so a
+    model that overrides a generic price formula never inherits the generic greeks."""
     for model_type in type(model).__mro__:
-        fn = _GREEKS.get((model_type, type(instrument), name))
-        if fn is not None:
-            return fn
+        if (model_type, type(instrument)) in _PRICES:
+            return _GREEKS.get((model_type, type(instrument), name))
     return None

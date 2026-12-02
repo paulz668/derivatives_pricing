@@ -23,7 +23,7 @@ import warnings
 import numpy as np
 from scipy.stats import ncx2
 
-from ...instruments.vanilla import EuropeanOption
+from ...instruments.vanilla import EuropeanOption, Forward
 from ...market import Market
 from ...models.cev import CEV
 from .black_scholes import european_price
@@ -37,9 +37,7 @@ def schroder_price(
     absorbed at zero. Raises ``UnsupportedTerms`` when the noncentral chi-square evaluation
     fails (exponent -> 1 or T -> 0)."""
     k = 1.0 - exponent
-    rate = 2.0 * (r - q) * k
-    # (exp(rate T) - 1) / rate, stable as r - q -> 0
-    v = delta**2 / 2.0 * (2.0 * T if abs(rate) < 1e-12 else 2.0 * np.expm1(rate * T) / rate)
+    v = _variance_scale(T, r, q, delta, k)
     a = K ** (2 * k) / (k**2 * v)
     b = 1.0 / k
     c = (S * np.exp((r - q) * T)) ** (2 * k) / (k**2 * v)
@@ -67,12 +65,52 @@ def schroder_price(
     return max(float(value), 0.0)
 
 
+def _variance_scale(T: float, r: float, q: float, delta: float, k: float) -> float:
+    """``v = delta^2 (e^{2(r-q) k T} - 1) / (2 (r-q) k)`` (``delta^2 T`` if ``r = q``)."""
+    rate = 2.0 * (r - q) * k
+    return delta**2 / 2.0 * (2.0 * T if abs(rate) < 1e-12 else 2.0 * np.expm1(rate * T) / rate)
+
+
+def positive_elasticity_put(
+    S: float, K: float, T: float, r: float, q: float, delta: float, exponent: float
+) -> float:
+    """Put for ``exponent > 1`` (lecture-notes ``beta > 0``); Hull's form for ``alpha > 1``::
+
+        put = K e^{-rT} (1 - chi2(a; 2 - b, c)) - S e^{-qT} chi2(c; -b, a)
+
+    with ``a, b, c, v`` as in Schroder's formula (``b = 1/k < 0``). The put is a bounded payoff,
+    so this is its risk-neutral expectation; verified against quadrature of the exact law.
+    """
+    k = 1.0 - exponent
+    v = _variance_scale(T, r, q, delta, k)
+    a = K ** (2 * k) / (k**2 * v)
+    b = 1.0 / k
+    c = (S * np.exp((r - q) * T)) ** (2 * k) / (k**2 * v)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        value = K * np.exp(-r * T) * ncx2.sf(a, 2 - b, c) - S * np.exp(-q * T) * ncx2.cdf(c, -b, a)
+    tolerance = 1e-9 * max(S, K)
+    if not np.isfinite(value) or not (-tolerance <= value <= K * np.exp(-r * T) + tolerance):
+        raise UnsupportedTerms(
+            f"noncentral chi-square evaluation failed (noncentrality {c:.3g}, value {value:.3g})"
+        )
+    return max(float(value), 0.0)
+
+
 @register_price(CEV, EuropeanOption)
 def cev_european_price(model: CEV, option: EuropeanOption, market: Market) -> float:
     if model.elasticity == 0:
         return european_price(model.black_scholes, option, market)
     if model.elasticity > 0:
-        raise UnsupportedTerms("closed form for elasticity > 0 is not implemented yet")
+        # Strict local martingale: price by expectation. The put is bounded; the call follows
+        # from E[(S - K)^+] - E[(K - S)^+] = E[S_T] - K, not from put-call parity.
+        T, r = option.expiry, market.rate
+        put = positive_elasticity_put(
+            market.spot, option.strike, T, r, market.dividend_yield, model.scale, model.exponent
+        )
+        if not option.is_call:
+            return put
+        return max(put + np.exp(-r * T) * (model.expected_terminal(market, T) - option.strike), 0.0)
     return schroder_price(
         market.spot,
         option.strike,
@@ -83,3 +121,11 @@ def cev_european_price(model: CEV, option: EuropeanOption, market: Market) -> fl
         model.exponent,
         option.is_call,
     )
+
+
+@register_price(CEV, Forward)
+def cev_forward_price(model: CEV, forward: Forward, market: Market) -> float:
+    """``e^{-rT}(E[S_T] - F)``: the model-free value for ``beta <= 0``, lower for ``beta > 0``
+    where the discounted price is a strict local martingale."""
+    T = forward.expiry
+    return market.discount(T) * (model.expected_terminal(market, T) - forward.delivery_price)

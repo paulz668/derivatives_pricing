@@ -137,3 +137,97 @@ def test_continuous_across_zero_from_below(market):
     option = EuropeanOption(100, 1.0, True)
     below = price(CEV(atm_scale(0.25, -1e-3), -1e-3), option, market)
     assert below == pytest.approx(price(CEV(0.25, 0.0), option, market), rel=1e-3)
+
+
+def terminal_cdf(model, market, T):
+    """Exact P(S_T <= s) for beta > 0 (noncentral chi-square law, validated in Phase 3b Task 2)."""
+    from scipy.stats import ncx2
+
+    beta, delta = model.elasticity, model.scale
+    mu, k = market.rate - market.dividend_yield, -model.elasticity
+    tau = -np.expm1(-2 * mu * k * T) / (2 * mu * k) if mu else T
+    c = delta**2 * k**2
+    z0, d = market.spot ** (2 * k) / c, 2 + 1 / beta
+    return lambda s: ncx2.sf((s * np.exp(-mu * T)) ** (2 * k) / c / tau, d, z0 / tau)
+
+
+def integrated_price(model, option, market):
+    """E[e^{-rT} payoff] by quadrature of the exact CDF: an independent reference."""
+    from scipy.integrate import quad
+
+    T, K = option.expiry, option.strike
+    cdf = terminal_cdf(model, market, T)
+    if option.is_call:
+        value = quad(lambda s: 1 - cdf(s), K, np.inf, limit=500, epsabs=1e-10, epsrel=1e-10)[0]
+    else:
+        value = quad(cdf, 0, K, limit=500, epsabs=1e-10, epsrel=1e-10)[0]
+    return np.exp(-market.rate * T) * value
+
+
+@pytest.mark.parametrize("beta", [0.2, 0.5, 0.8])
+@pytest.mark.parametrize("strike", [80.0, 100.0, 130.0])
+@pytest.mark.parametrize("is_call", [True, False])
+def test_positive_beta_matches_density_integral(market, beta, strike, is_call):
+    model, option = CEV(atm_scale(0.4, beta), beta), EuropeanOption(strike, 1.0, is_call)
+    assert price(model, option, market) == pytest.approx(
+        integrated_price(model, option, market), rel=1e-7
+    )
+
+
+@pytest.mark.parametrize("is_call", [True, False])
+def test_positive_beta_matches_exact_monte_carlo(market, is_call):
+    model, option = CEV(atm_scale(0.6, 0.5), 0.5), EuropeanOption(100, 1.0, is_call)
+    mc = MonteCarloEngine(model, n_paths=100_000, n_steps=1, seed=5).price(option, market)
+    assert abs(mc.value - price(model, option, market)) < 3 * mc.std_error
+
+
+def test_put_call_parity_fails_by_bubble(market):
+    from scipy.special import gammainc  # noqa: F401  (documents the bubble term's origin)
+
+    model, T, K = CEV(atm_scale(1.0, 0.7), 0.7), 1.0, 100.0
+    call = price(model, EuropeanOption(K, T, True), market)
+    put = price(model, EuropeanOption(K, T, False), market)
+    expected_terminal = model.expected_terminal(market, T)
+    assert call - put == pytest.approx(np.exp(-0.05 * T) * (expected_terminal - K), rel=1e-10)
+    bubble = 100 * np.exp(-0.02 * T) - np.exp(-0.05 * T) * expected_terminal
+    parity_gap = (100 * np.exp(-0.02 * T) - K * np.exp(-0.05 * T)) - (call - put)
+    assert parity_gap == pytest.approx(bubble, rel=1e-10)
+    assert bubble > 1.0
+
+
+def test_continuous_across_zero_from_above(market):
+    option = EuropeanOption(100, 1.0, True)
+    above = price(CEV(atm_scale(0.25, 1e-3), 1e-3), option, market)
+    assert above == pytest.approx(price(BlackScholes(0.25), option, market), rel=1e-3)
+
+
+@pytest.mark.parametrize("spot", [100.0, 1000.0, 10_000.0])
+def test_deep_itm_call_bounded(spot):
+    model, market = CEV(atm_scale(0.4, 0.5), 0.5), Market(spot, 0.05, 0.02)
+    call = price(model, EuropeanOption(100, 1.0, True), market)
+    assert np.isfinite(call) and 0 <= call < spot
+
+
+def test_forward_under_positive_beta(market):
+    from derivatives_pricing.instruments import Forward
+
+    model, forward = CEV(atm_scale(0.8, 0.6), 0.6), Forward(100, 1.0)
+    expected = np.exp(-0.05) * (model.expected_terminal(market, 1.0) - 100)
+    assert price(model, forward, market) == pytest.approx(expected, rel=1e-12)
+    mc = MonteCarloEngine(model, n_paths=100_000, n_steps=1, seed=6).price(forward, market)
+    assert abs(mc.value - expected) < 3 * mc.std_error
+
+
+def test_forward_greeks_follow_the_model_price(market):
+    from derivatives_pricing.instruments import Forward
+
+    model, forward = CEV(atm_scale(0.8, 0.6), 0.6), Forward(100, 1.0)
+    engine = AnalyticEngine(model)
+    h = 1e-4 * 100
+    bumped = (
+        engine.price(forward, market.bumped(spot=100 + h)).value
+        - engine.price(forward, market.bumped(spot=100 - h)).value
+    ) / (2 * h)
+    assert engine.greeks(forward, market, which=("delta",))["delta"] == pytest.approx(
+        bumped, rel=1e-6
+    )
