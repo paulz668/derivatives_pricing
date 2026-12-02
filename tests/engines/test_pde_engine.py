@@ -91,3 +91,14 @@ def test_pde_short_expiry_greeks(cls, expiry):
     rtol = 2e-2 if cls is EuropeanOption else 6e-2
     for name in which:
         np.testing.assert_allclose(pde[name], exact[name], rtol=rtol, err_msg=name)
+
+
+@pytest.mark.parametrize("model", [BlackScholes(0.2), BlackScholes(0.25)])
+def test_pde_vega_and_rho_with_grid_pinned(market, model):
+    # The grid width depends on volatility and rates; bumping them must not move the grid.
+    option = EuropeanOption(100, 1.0, True)
+    which = ("vega", "rho", "epsilon")
+    pde = PDEEngine(model).greeks(option, market, which=which)
+    exact = AnalyticEngine(model).greeks(option, market, which=which)
+    for name in which:
+        np.testing.assert_allclose(pde[name], exact[name], rtol=5e-3, err_msg=name)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -24,7 +25,7 @@ class PDEEngine(Engine):
     ``s_max = min(s_max_mult * ref, ref * exp(|r - q| T + n_std * sigma_loc * sqrt(T)))``
     and ``sigma_loc`` is the model's local volatility at ``ref``. Delta, gamma and theta
     are read off the solution grid; other greeks are bump-and-reprice (the grid does not
-    depend on rates or model parameters, so bumps reuse an identical grid).
+    depend on rates or model parameters within a greek: bumps reuse the unbumped grid).
     """
 
     model: Model
@@ -34,6 +35,9 @@ class PDEEngine(Engine):
     s_max_mult: float = 4.0
     rannacher_steps: int = 2
     n_std: float = 6.0
+    #: Grid ``(s_max, n_space)`` pinned for bump-and-reprice greeks (internal; ``None`` =
+    #: choose per call).
+    fixed_grid: tuple[float, int] | None = None
 
     def _linear_slope(self, instrument: EuropeanInstrument, reference: float) -> float:
         """Slope ``alpha`` of the payoff at infinity (1 for calls, forwards and asset-or-nothing
@@ -60,11 +64,7 @@ class PDEEngine(Engine):
             raise UnsupportedCombination(
                 self, self.model, instrument, "only European payoffs are supported"
             )
-        reference = max(
-            market.spot,
-            getattr(instrument, "strike", 0.0),
-            getattr(instrument, "delivery_price", 0.0),
-        )
+        reference = self._reference(instrument, market)
         upper = getattr(self.model, "pde_upper_boundary", "linear")
         alpha = self._linear_slope(instrument, reference) if upper == "neumann" else 0.0
 
@@ -72,12 +72,7 @@ class PDEEngine(Engine):
             return instrument.payoff(S) - alpha * np.asarray(S)
 
         a, b, c = coefficients
-        s_max, n_space = self._s_max(a, reference, instrument.expiry, market), self.M
-        if upper == "neumann":
-            # Bounded prices flatten slowly: a zero-slope edge at 4x the reference biases the
-            # gamma by ~0.5%. Widen to BOUNDED_DOMAIN_MULT x and keep the grid spacing.
-            s_max = BOUNDED_DOMAIN_MULT * reference
-            n_space = int(np.ceil(self.M * BOUNDED_DOMAIN_MULT / self.s_max_mult))
+        s_max, n_space = self._grid(a, reference, instrument.expiry, market)
         g, s_grid, t_grid = theta_method_pde_solver(
             a,
             b,
@@ -95,6 +90,38 @@ class PDEEngine(Engine):
             upper=upper,
         )
         return g, s_grid, t_grid, alpha
+
+    def _grid(self, a, reference: float, expiry: float, market: Market) -> tuple[float, int]:
+        """Upper grid edge and number of space steps (pinned when ``fixed_grid`` is set)."""
+        if self.fixed_grid is not None:
+            return self.fixed_grid
+        upper = getattr(self.model, "pde_upper_boundary", "linear")
+        if upper == "neumann":
+            # Bounded prices flatten slowly: a zero-slope edge at 4x the reference biases the
+            # gamma by ~0.5%. Widen to BOUNDED_DOMAIN_MULT x and keep the grid spacing.
+            s_max = BOUNDED_DOMAIN_MULT * reference
+            n_space = int(np.ceil(self.M * BOUNDED_DOMAIN_MULT / self.s_max_mult))
+        else:
+            s_max, n_space = self._s_max(a, reference, expiry, market), self.M
+        return s_max, n_space
+
+    def _bumped_value(self, instrument: Instrument, market: Market, param: str, x: float) -> float:
+        # The grid edge depends on volatility, rates and expiry: pin it at the unbumped value so
+        # a bump moves the price, not the grid (otherwise vega and rho are off by up to ~10%).
+        if self.fixed_grid is None:
+            a = self.model.pde_coefficients(market)[0]
+            grid = self._grid(a, self._reference(instrument, market), instrument.expiry, market)
+            pinned = dataclasses.replace(self, fixed_grid=grid)
+            return pinned._bumped_value(instrument, market, param, x)
+        return super()._bumped_value(instrument, market, param, x)
+
+    @staticmethod
+    def _reference(instrument: Instrument, market: Market) -> float:
+        return max(
+            market.spot,
+            getattr(instrument, "strike", 0.0),
+            getattr(instrument, "delivery_price", 0.0),
+        )
 
     def _s_max(self, a, reference: float, expiry: float, market: Market) -> float:
         """Upper grid edge: ``n_std`` local-vol standard deviations above the reference
