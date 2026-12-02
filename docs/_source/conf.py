@@ -7,7 +7,7 @@
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
 project = "derivatives_pricing"
-copyright = "2025, Paul Znidaric"
+copyright = "2025-2026, Paul Znidaric"
 author = "Paul Znidaric"
 
 version = "0.1"
@@ -18,11 +18,12 @@ release = "0.1"
 
 extensions = [
     "sphinx.ext.autodoc",
+    "sphinx.ext.mathjax",
     "sphinx.ext.viewcode",
-    "sphinx.ext.todo",
 ]
 
-templates_path = ["_templates"]
+autodoc_member_order = "bysource"
+autodoc_typehints = "description"
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 language = "en"
@@ -30,10 +31,5 @@ language = "en"
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
-html_theme = "alabaster"
-html_static_path = ["_static"]
-
-# -- Options for todo extension ----------------------------------------------
-# https://www.sphinx-doc.org/en/master/usage/extensions/todo.html#configuration
-
-todo_include_todos = True
+html_theme = "furo"
+html_title = "Derivatives Pricing"
