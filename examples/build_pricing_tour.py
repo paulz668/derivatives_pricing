@@ -195,6 +195,7 @@ colours = {"euler": BLUE, "milstein": ORANGE, "second_order": AQUA}
 names = {"euler": "Euler", "milstein": "Milstein", "second_order": "second-order (weak 2.0)"}
 for scheme in ("euler", "milstein"):
     dt, strong, _ = scheme_errors(scheme, mu=0.1)
+    print(f"{scheme} strong order: {order(dt, strong):.2f}")
     left.loglog(
         dt,
         strong,
@@ -206,6 +207,7 @@ for scheme in ("euler", "milstein"):
 for scheme in ("euler", "second_order"):
     # The weak error of E[X] is driven by the drift: mu = 1 keeps it above the Monte Carlo noise.
     dt, _, weak = scheme_errors(scheme, mu=1.0)
+    print(f"{scheme} weak order: {order(dt, weak):.2f}")
     right.loglog(
         dt,
         weak,

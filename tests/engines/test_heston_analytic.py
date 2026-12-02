@@ -21,7 +21,7 @@ def test_published_benchmark():
     # Fourier-cosine series expansions", SIAM J. Sci. Comput. 31(2), Heston test case.
     model = Heston(v0=0.0175, kappa=1.5768, theta=0.0398, xi=0.5751, rho=-0.5711)
     call = price(model, EuropeanOption(100, 1.0, True), Market(100, 0.0, 0.0))
-    assert call == pytest.approx(5.785155450, rel=1e-7)
+    assert call == pytest.approx(5.785155450, rel=5e-9)  # README: relative error 3e-9
 
 
 def test_characteristic_function_at_minus_i(market):

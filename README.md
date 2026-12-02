@@ -89,7 +89,7 @@ prices reproducible and bumped greeks use common random numbers, with 1% spot bu
 delta and gamma (greeks of discontinuous payoffs such as digitals and barriers remain
 noisier than prices; gamma especially).
 
-Simulation schemes, with the convergence orders measured in the test suite on geometric
+Simulation schemes, with the convergence orders measured in the pricing-tour notebook on geometric
 Brownian motion:
 
 | Scheme | Strong order | Weak order | Models |
@@ -115,7 +115,7 @@ about 2 minutes), over the parameter ranges the tests cover:
   with a closed form is priced by Monte Carlo (within 3 standard errors) and, where the
   model has a PDE, by finite differences (within 0.1%).
 - **Published benchmark:** Heston call of Fang & Oosterlee (2008), 5.785155450,
-  reproduced to 3·10⁻⁹.
+  reproduced to a relative error of 3·10⁻⁹.
 - **Independent closed forms:** Schroder's formula at diffusion exponent 0 against the method-of-images solution
   for absorbed Brownian motion (with and without drift); a Reiner–Rubinstein
   down-and-out call computed independently.
@@ -143,7 +143,8 @@ upper boundary assumes linearity. For CEV the lower boundary is absorbing instea
 local volatility blows up at zero for β < 0); for β > 0 the engine prices the bounded part of
 the payoff with a zero-slope upper boundary and adds the closed-form E[S_T]. Rannacher
 time-stepping and cell-averaged terminal conditions keep second-order convergence for kinked
-and discontinuous payoffs (see `docs/images/pde_convergence.png`).
+and discontinuous payoffs (`docs/images/pde_convergence.png` shows second-order convergence
+for the at-the-money call; the digital cases are checked in the test suite).
 
 ## Development
 

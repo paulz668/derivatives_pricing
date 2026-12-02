@@ -55,3 +55,22 @@ def test_figures_exist():
         "barrier_distance",
     ):
         assert (ROOT / "docs" / "images" / f"{name}.png").is_file(), name
+
+
+def test_readme_scheme_orders_match_notebook():
+    # The README quotes the measured convergence orders; they must be the notebook's numbers.
+    import re
+
+    _, cells = notebook_cells()
+    printed = "".join(
+        "".join(o.get("text", ""))
+        for c in cells
+        if c["cell_type"] == "code"
+        for o in c.get("outputs", [])
+        if o["output_type"] == "stream"
+    )
+    orders = re.findall(r"^\w+ (?:strong|weak) order: ([0-9.]+)$", printed, re.M)
+    readme = (ROOT / "README.md").read_text()
+    quoted = re.findall(r"measured ([0-9.]+)", readme)
+    assert quoted, "README quotes no measured orders"
+    assert sorted(quoted) == sorted(orders), (quoted, orders)
