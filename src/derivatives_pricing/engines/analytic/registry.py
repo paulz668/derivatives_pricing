@@ -10,6 +10,12 @@ from ...models.base import Model
 
 Formula = Callable[[Model, Instrument, Market], float]
 
+
+class UnsupportedTerms(Exception):
+    """Raised by a registered formula that does not cover these instrument terms
+    (e.g. a floating-strike Asian); the engine reports it as UnsupportedCombination."""
+
+
 _PRICES: dict[tuple[type, type], Formula] = {}
 _GREEKS: dict[tuple[type, type, str], Formula] = {}
 
