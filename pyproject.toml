@@ -12,7 +12,8 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=2.0", "scipy"]
 
 [project.optional-dependencies]
-examples = ["matplotlib", "jupyter"]
+examples = ["matplotlib", "jupyter", "nbformat", "nbclient", "ipykernel"]
+docs = ["sphinx", "furo"]
 dev = ["pytest", "ruff"]
 
 [tool.hatch.build.targets.wheel]
