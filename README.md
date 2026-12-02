@@ -37,11 +37,11 @@ print(f"delta {greeks['delta']:.4f}")
 
 | Instrument | Closed form | PDE (Crank-Nicolson) | Monte Carlo |
 |---|---|---|---|
-| Forward | all models | Black-Scholes | BS, CEV, Heston |
-| European call / put | Black-Scholes | Black-Scholes | BS, CEV, Heston |
-| Cash-or-nothing, asset-or-nothing | Black-Scholes | Black-Scholes | BS, CEV, Heston |
-| Asian (arithmetic / geometric, fixed / floating) | — | — | BS, CEV, Heston |
-| Barrier (up / down, in / out) | — | — | BS, CEV, Heston |
+| Forward | all models | BS, CEV | BS, CEV, Heston |
+| European call / put | BS; CEV (Schroder, noncentral χ²); Heston (characteristic function) | BS, CEV | BS, CEV, Heston |
+| Cash-or-nothing, asset-or-nothing | BS | BS, CEV | BS, CEV, Heston |
+| Asian (arithmetic / geometric, fixed / floating) | BS geometric fixed-strike (continuous or n fixings) | — | BS, CEV, Heston |
+| Barrier (up / down, in / out, rebate) | BS (Reiner–Rubinstein; n fixings via the Broadie–Glasserman–Kou correction) | — | BS, CEV, Heston |
 
 Models: Black-Scholes; CEV, `dS = (r − q)S dt + δ S^β dW` with β ∈ (−1, 1) and absorption
 at zero; Heston stochastic volatility. Asian and barrier options support continuous or
@@ -50,9 +50,6 @@ discrete (n fixings) monitoring.
 Greeks: closed-form where available, otherwise central bump-and-reprice (Monte Carlo
 bumps reuse the same random numbers); the PDE engine reads delta, gamma and theta
 directly off its grid. Theta is calendar-time ∂V/∂t per year.
-
-**In progress:** closed forms for CEV (noncentral χ²) and Heston (characteristic
-function), Black-Scholes barrier and geometric Asian formulas, PDE pricing under CEV.
 
 ## Monte Carlo
 
@@ -80,12 +77,36 @@ scheme is biased when absorption is likely — the exact sampler is the referenc
 (it is exact for any step size, so use few steps; its Poisson inversion is slow).
 Heston uses full truncation, so the variance stays usable when the Feller condition fails.
 
+## Verification
+
+Every price the library produces is checked against an independent method in the test
+suite (`pytest`, about 1.5 minutes):
+
+- **Cross-engine matrix** (`tests/test_cross_engine.py`): every model × instrument pair
+  with a closed form is priced by Monte Carlo (within 3 standard errors) and, where the
+  model has a PDE, by finite differences (within 0.1%).
+- **Published benchmark:** Heston call of Fang & Oosterlee (2008), 5.785155450,
+  reproduced to 3·10⁻⁹.
+- **Independent closed forms:** CEV with β = 0 against the method-of-images solution
+  for absorbed Brownian motion (with and without drift); a Reiner–Rubinstein
+  down-and-out call computed independently.
+- **No-arbitrage identities:** put–call parity (all models), in–out barrier parity,
+  digital decompositions.
+- **Limits:** CEV with β → 1 and Heston with vol-of-vol → 0 recover Black-Scholes; far
+  barriers recover the vanilla price.
+- **Discretisation:** measured strong and weak convergence orders of every scheme (see
+  above); analytic greeks against finite differences.
+
+The barrier BGK correction is an approximation: about 1% off at daily monitoring and
+several percent with few fixings when the payoff is large near the barrier.
+
 ## PDE solver
 
 `numerics.pde.theta_method_pde_solver` solves
 `g_t + a(S) g_SS + b(S) g_S + c(S) g = 0` with the θ-method on a uniform grid. The
 lower boundary is degenerate (`a = 0`, no inflow), so it needs no boundary data; the
-upper boundary assumes linearity. Rannacher time-stepping and cell-averaged terminal
+upper boundary assumes linearity. For CEV the lower boundary is absorbing instead (its
+diffusion coefficient blows up at zero for β < 0). Rannacher time-stepping and cell-averaged terminal
 conditions keep second-order convergence for kinked and discontinuous payoffs.
 
 ## Development
