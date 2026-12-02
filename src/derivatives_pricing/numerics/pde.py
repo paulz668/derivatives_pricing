@@ -43,13 +43,17 @@ def _operator(a: np.ndarray, b: np.ndarray, c: np.ndarray, h: float) -> sp.csr_m
     return sp.csr_matrix((vals, (rows, cols)), shape=(M + 1, M + 1))
 
 
-def _with_linearity_row(matrix: sp.spmatrix, rhs: bool) -> sp.csc_matrix:
-    """Replace the last row by the boundary condition g_M - 2 g_{M-1} + g_{M-2} = 0."""
+def _with_upper_row(matrix: sp.spmatrix, rhs: bool, upper: str) -> sp.csc_matrix:
+    """Replace the last row by the upper boundary condition: ``"linear"``,
+    g_M - 2 g_{M-1} + g_{M-2} = 0, or ``"neumann"``, g_M - g_{M-1} = 0."""
     matrix = matrix.tolil()
     M = matrix.shape[0] - 1
     matrix.rows[M], matrix.data[M] = [], []
     if not rhs:
-        matrix[M, M - 2], matrix[M, M - 1], matrix[M, M] = 1.0, -2.0, 1.0
+        if upper == "linear":
+            matrix[M, M - 2], matrix[M, M - 1], matrix[M, M] = 1.0, -2.0, 1.0
+        else:
+            matrix[M, M - 1], matrix[M, M] = -1.0, 1.0
     return matrix.tocsc()
 
 
@@ -67,6 +71,7 @@ def theta_method_pde_solver(
     rannacher_steps: int = 0,
     smooth_terminal: bool = False,
     absorbing_lower: bool = False,
+    upper: str = "linear",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Solve ``g_t + a(S) g_SS + b(S) g_S + c(S) g = 0`` backwards from ``g(S, t_max)``.
 
@@ -85,9 +90,14 @@ def theta_method_pde_solver(
     diffusion may blow up at 0): ``a`` and ``b`` are not evaluated at ``s_min`` and row 0
     becomes ``g_t + c(s_min) g = 0``, i.e. the discounted terminal value at ``s_min``.
 
+    ``upper="neumann"`` replaces the linearity condition at ``s_max`` by a zero slope, for
+    prices that are bounded as S -> infinity (e.g. CEV with positive elasticity).
+
     Returns ``(g, s_grid, t_grid)`` with ``g`` of shape ``(M + 1, N + 1)``,
     ``g[:, -1] = terminal(s_grid)`` and ``g[:, 0]`` the solution at ``t = 0``.
     """
+    if upper not in ("linear", "neumann"):
+        raise ValueError(f"upper must be 'linear' or 'neumann', got {upper!r}")
     if M < 3 or N < 1:
         raise ValueError("need M >= 3 space steps and N >= 1 time steps")
     s_grid = np.linspace(s_min, s_max, M + 1)
@@ -109,8 +119,8 @@ def theta_method_pde_solver(
     identity = sp.identity(M + 1, format="csr")
 
     def step_matrices(th: float):
-        lhs = splu(_with_linearity_row(identity - th * dt * L, rhs=False))
-        rhs = _with_linearity_row(identity + (1 - th) * dt * L, rhs=True)
+        lhs = splu(_with_upper_row(identity - th * dt * L, rhs=False, upper=upper))
+        rhs = _with_upper_row(identity + (1 - th) * dt * L, rhs=True, upper=upper)
         return lhs, rhs
 
     schemes = {theta: step_matrices(theta)}

@@ -11,7 +11,9 @@ import derivatives_pricing as dp
 MARKET = dp.Market(100, 0.05, 0.02)
 T = 1.0
 BS = dp.BlackScholes(0.25)
-CEV = dp.CEV(0.25 * 100**0.5, -0.5)  # notes' beta: local vol delta S^beta
+CEV = dp.CEV(0.25 * 100**0.5, -0.5)  # notes' beta: local vol delta S^beta, 25% at the money
+CEV_ZERO = dp.CEV(0.25, 0.0)
+CEV_POS = dp.CEV(0.25 * 100**-0.5, 0.5)
 HESTON = dp.Heston(0.04, 2.0, 0.04, 0.5, -0.7)
 
 # (case id, model, instrument, MC scheme, MC steps, PDE relative tolerance or None)
@@ -53,9 +55,14 @@ CASES = [
         50,
         None,
     ),
-    ("cev-forward", CEV, dp.Forward(100, T), "exact", 1, None),
-    ("cev-call", CEV, dp.EuropeanOption(100, T, True), "exact", 1, 1e-3),
-    ("cev-put", CEV, dp.EuropeanOption(100, T, False), "exact", 1, 1e-3),
+    ("cev-neg-forward", CEV, dp.Forward(100, T), "exact", 1, None),
+    ("cev-neg-call", CEV, dp.EuropeanOption(100, T, True), "exact", 1, 1e-3),
+    ("cev-neg-put", CEV, dp.EuropeanOption(100, T, False), "exact", 1, 1e-3),
+    ("cev-zero-call", CEV_ZERO, dp.EuropeanOption(100, T, True), "exact", 1, 1e-3),
+    ("cev-zero-put", CEV_ZERO, dp.EuropeanOption(100, T, False), "exact", 1, 1e-3),
+    ("cev-pos-forward", CEV_POS, dp.Forward(100, T), "exact", 1, 1e-3),
+    ("cev-pos-call", CEV_POS, dp.EuropeanOption(100, T, True), "exact", 1, 1e-3),
+    ("cev-pos-put", CEV_POS, dp.EuropeanOption(100, T, False), "exact", 1, 1e-3),
     ("heston-forward", HESTON, dp.Forward(100, T), "euler", 100, None),
     ("heston-call", HESTON, dp.EuropeanOption(100, T, True), "euler", 100, None),
     ("heston-put", HESTON, dp.EuropeanOption(100, T, False), "euler", 100, None),

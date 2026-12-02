@@ -12,6 +12,9 @@ from ..models.base import Model
 from ..numerics.pde import theta_method_pde_solver
 from .base import Engine, PricingResult, UnsupportedCombination
 
+#: Grid width (in units of the reference level) for models with bounded prices.
+BOUNDED_DOMAIN_MULT = 10.0
+
 
 @dataclass(frozen=True)
 class PDEEngine(Engine):
@@ -32,7 +35,24 @@ class PDEEngine(Engine):
     rannacher_steps: int = 2
     n_std: float = 6.0
 
+    def _linear_slope(self, instrument: EuropeanInstrument, reference: float) -> float:
+        """Slope ``alpha`` of the payoff at infinity (1 for calls, forwards and asset-or-nothing
+        calls, 0 for bounded payoffs)."""
+        far = 1e6 * reference
+        return float(
+            (instrument.payoff(np.array([2 * far]))[0] - instrument.payoff(np.array([far]))[0])
+            / far
+        )
+
     def _solve(self, instrument: Instrument, market: Market):
+        """Solve on the grid; returns ``(g, s_grid, t_grid, alpha)``.
+
+        For models whose prices are bounded as S -> infinity (``pde_upper_boundary ==
+        "neumann"``, e.g. CEV with positive elasticity, a strict local martingale), the PDE
+        prices the bounded part ``f(S) - alpha S`` with a zero-slope upper boundary and the
+        caller adds ``alpha e^{-rT} E[S_T]`` from the model's closed form. Pricing the
+        unbounded payoff directly would converge to the put-call-parity value instead.
+        """
         coefficients = self.model.pde_coefficients(market)
         if coefficients is None:
             raise UnsupportedCombination(self, self.model, instrument, "model has no 1D PDE")
@@ -45,22 +65,36 @@ class PDEEngine(Engine):
             getattr(instrument, "strike", 0.0),
             getattr(instrument, "delivery_price", 0.0),
         )
+        upper = getattr(self.model, "pde_upper_boundary", "linear")
+        alpha = self._linear_slope(instrument, reference) if upper == "neumann" else 0.0
+
+        def terminal(S):
+            return instrument.payoff(S) - alpha * np.asarray(S)
+
         a, b, c = coefficients
-        return theta_method_pde_solver(
+        s_max, n_space = self._s_max(a, reference, instrument.expiry, market), self.M
+        if upper == "neumann":
+            # Bounded prices flatten slowly: a zero-slope edge at 4x the reference biases the
+            # gamma by ~0.5%. Widen to BOUNDED_DOMAIN_MULT x and keep the grid spacing.
+            s_max = BOUNDED_DOMAIN_MULT * reference
+            n_space = int(np.ceil(self.M * BOUNDED_DOMAIN_MULT / self.s_max_mult))
+        g, s_grid, t_grid = theta_method_pde_solver(
             a,
             b,
             c,
-            instrument.payoff,
+            terminal,
             s_min=0.0,
-            s_max=self._s_max(a, reference, instrument.expiry, market),
+            s_max=s_max,
             t_max=instrument.expiry,
-            M=self.M,
+            M=n_space,
             N=self.N,
             theta=self.theta,
             rannacher_steps=self.rannacher_steps,
             smooth_terminal=True,
             absorbing_lower=self.model.pde_absorbing_zero,
+            upper=upper,
         )
+        return g, s_grid, t_grid, alpha
 
     def _s_max(self, a, reference: float, expiry: float, market: Market) -> float:
         """Upper grid edge: ``n_std`` local-vol standard deviations above the reference
@@ -71,18 +105,43 @@ class PDEEngine(Engine):
         width = reference * np.exp(drift + self.n_std * local_vol * np.sqrt(expiry))
         return float(min(self.s_max_mult * reference, width))
 
+    def _linear_part(self, market: Market, expiry: float) -> float:
+        """``e^{-rT} E[S_T]``, the value of receiving the underlying at expiry."""
+        return market.discount(expiry) * self.model.expected_terminal(market, expiry)
+
     def price(self, instrument: Instrument, market: Market) -> PricingResult:
-        g, s_grid, _ = self._solve(instrument, market)
-        return PricingResult(float(np.interp(market.spot, s_grid, g[:, 0])), method="pde")
+        g, s_grid, _, alpha = self._solve(instrument, market)
+        value = float(np.interp(market.spot, s_grid, g[:, 0]))
+        if alpha:
+            value += alpha * self._linear_part(market, instrument.expiry)
+        return PricingResult(value, method="pde")
 
     def _native_greek(self, name: str, instrument: Instrument, market: Market) -> float | None:
         if name not in ("delta", "gamma", "theta"):
             return None
-        g, s_grid, t_grid = self._solve(instrument, market)
+        g, s_grid, t_grid, alpha = self._solve(instrument, market)
         if name == "theta":
             values = (g[:, 1] - g[:, 0]) / (t_grid[1] - t_grid[0])
         else:
             values = np.gradient(g[:, 0], s_grid)
             if name == "gamma":
                 values = np.gradient(values, s_grid)
-        return float(np.interp(market.spot, s_grid, values))
+        greek = float(np.interp(market.spot, s_grid, values))
+        if alpha:
+            greek += alpha * self._linear_part_greek(name, market, instrument.expiry)
+        return greek
+
+    def _linear_part_greek(self, name: str, market: Market, expiry: float) -> float:
+        """Delta, gamma or theta of ``e^{-rT} E[S_T]`` by central differences of its closed form."""
+        S = market.spot
+        if name == "theta":
+            h = 1e-5 * max(1.0, expiry)
+            up = self._linear_part(market, expiry + h)
+            down = self._linear_part(market, expiry - h)
+            return -(up - down) / (2 * h)
+        h = (1e-4 if name == "delta" else 1e-3) * S
+        up = self._linear_part(market.bumped(spot=S + h), expiry)
+        down = self._linear_part(market.bumped(spot=S - h), expiry)
+        if name == "delta":
+            return (up - down) / (2 * h)
+        return (up - 2 * self._linear_part(market, expiry) + down) / h**2

@@ -71,6 +71,11 @@ class CEV(Model):
         return available
 
     @property
+    def pde_upper_boundary(self) -> str:  # type: ignore[override]
+        """Bounded prices as S -> infinity for ``beta > 0`` (infinity is an entrance boundary)."""
+        return "neumann" if self.elasticity > 0 else "linear"
+
+    @property
     def scheme_note(self) -> str:
         """Why discretisation schemes are restricted, for error messages."""
         if self.elasticity > 0:

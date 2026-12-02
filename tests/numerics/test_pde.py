@@ -86,3 +86,16 @@ def test_absorbing_lower_skips_degeneracy_check():
         lambda S: 1 + 0 * S, b, c, lambda S: S, 0, 400, 1.0, 50, 20, absorbing_lower=True
     )
     assert np.isfinite(g).all()
+
+
+def test_neumann_upper_row():
+    a, b, c = bs_coefficients()
+    put = lambda S: np.maximum(100 - S, 0)  # noqa: E731
+    g, _, _ = theta_method_pde_solver(a, b, c, put, 0, 400, 1.0, 200, 50, upper="neumann")
+    np.testing.assert_allclose(g[-1, :-1], g[-2, :-1], rtol=0, atol=1e-14)
+
+
+def test_unknown_upper_boundary_raises():
+    a, b, c = bs_coefficients()
+    with pytest.raises(ValueError):
+        theta_method_pde_solver(a, b, c, lambda S: S, 0, 400, 1.0, 50, 20, upper="dirichlet")

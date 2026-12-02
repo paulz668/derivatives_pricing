@@ -38,7 +38,7 @@ print(f"delta {greeks['delta']:.4f}")
 | Instrument | Closed form | PDE (Crank-Nicolson) | Monte Carlo |
 |---|---|---|---|
 | Forward | all models | BS, CEV | BS, CEV, Heston |
-| European call / put | BS; CEV (Schroder, noncentral χ²); Heston (characteristic function) | BS, CEV | BS, CEV, Heston |
+| European call / put | BS; CEV (noncentral χ², all β); Heston (characteristic function) | BS, CEV | BS, CEV, Heston |
 | Cash-or-nothing, asset-or-nothing | BS | BS, CEV | BS, CEV, Heston |
 | Asian (arithmetic / geometric, fixed / floating) | BS geometric fixed-strike (continuous or n fixings) | — | BS, CEV, Heston |
 | Barrier (up / down, in / out, rebate) | BS (Reiner–Rubinstein; n fixings via the Broadie–Glasserman–Kou correction) | — | BS, CEV, Heston |
@@ -47,6 +47,15 @@ Models: Black-Scholes; CEV with local volatility `δ S^β`, i.e.
 `dS = (r − q)S dt + δ S^(1+β) dW` with β ∈ (−1, 1) (absorbed at zero for β < 0, Black-Scholes
 at β = 0); Heston stochastic volatility. Asian and barrier options support continuous or
 discrete (n fixings) monitoring.
+
+**CEV regimes.** CEV is parametrised as in the author's lecture notes (local volatility
+`δ S^β`, β ∈ (−1, 1)):
+
+| β | Behaviour | Pricing |
+|---|---|---|
+| β < 0 | volatility falls as the price rises (leverage); 0 is reached and absorbing | Schroder's formula, absorbing PDE boundary, exact absorbed sampler |
+| β = 0 | Black-Scholes with σ = δ | delegates to Black-Scholes |
+| β > 0 | 0 is never reached; the discounted price is a **strict local martingale**, E[S_T] < S e^{(r−q)T} | risk-neutral expectation: put–call parity fails by the "bubble" S e^{−qT} − e^{−rT} E[S_T]; the PDE prices the bounded part of the payoff and adds the closed-form E[S_T]; exact sampling only (Euler-type schemes diverge for superlinear diffusions) |
 
 Greeks: closed-form where available, otherwise central bump-and-reprice (Monte Carlo
 bumps reuse the same random numbers); the PDE engine reads delta, gamma and theta
@@ -66,7 +75,7 @@ Brownian motion:
 
 | Scheme | Strong order | Weak order | Models |
 |---|---|---|---|
-| `exact` | — | — | Black-Scholes; CEV (squared-Bessel / gamma–Poisson sampling, exact absorption) |
+| `exact` | — | — | Black-Scholes; CEV (squared-Bessel / noncentral χ² sampling, exact absorption for β < 0) |
 | `euler` | 0.5 (measured 0.48) | 1 (measured 0.92) | all |
 | `milstein` | 1 (measured 0.92) | 1 | Black-Scholes, CEV with −½ ≤ β ≤ 0, Heston (on the variance) |
 | `second_order` (simplified weak order-2.0 Taylor) | 1 | 2 (measured 1.92) | Black-Scholes, CEV with −⅓ ≤ β ≤ 0 |

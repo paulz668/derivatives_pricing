@@ -52,3 +52,35 @@ def test_cev_pde_coefficients_finite_away_from_zero(market):
     a, b, c = model(-0.9).pde_coefficients(market)
     S = np.array([1e-3, 1.0, 100.0])
     assert np.isfinite(a(S)).all() and np.isfinite(b(S)).all() and np.isfinite(c(S)).all()
+
+
+@pytest.mark.parametrize("beta", [0.3, 0.7])
+@pytest.mark.parametrize("is_call", [True, False])
+@pytest.mark.parametrize("spot", [90.0, 100.0, 110.0])
+def test_cev_pde_positive_beta_matches_closed_form(beta, is_call, spot):
+    cev, market = CEV(0.4 * 100 ** (-beta), beta), Market(spot, 0.05, 0.02)
+    option = EuropeanOption(100, 1.0, is_call)
+    pde = PDEEngine(cev).price(option, market).value
+    assert pde == pytest.approx(AnalyticEngine(cev).price(option, market).value, rel=1e-3)
+
+
+def test_cev_pde_positive_beta_forward_and_digital(market):
+    from derivatives_pricing.instruments import Forward
+
+    cev = CEV(0.6 * 100**-0.6, 0.6)
+    forward = Forward(100, 1.0)
+    assert PDEEngine(cev).price(forward, market).value == pytest.approx(
+        AnalyticEngine(cev).price(forward, market).value, rel=1e-3
+    )
+    digital = AssetOrNothingOption(100, 1.0, True)
+    mc = MonteCarloEngine(cev, n_paths=100_000, n_steps=1, seed=7).price(digital, market)
+    assert abs(PDEEngine(cev).price(digital, market).value - mc.value) < 3 * mc.std_error
+
+
+def test_cev_pde_positive_beta_greeks(market):
+    cev, option = CEV(0.6 * 100**-0.7, 0.7), EuropeanOption(100, 1.0, True)
+    which = ("delta", "gamma", "theta")
+    pde = PDEEngine(cev).greeks(option, market, which=which)
+    exact = AnalyticEngine(cev).greeks(option, market, which=which)
+    for name in which:
+        assert pde[name] == pytest.approx(exact[name], rel=1e-2), name
