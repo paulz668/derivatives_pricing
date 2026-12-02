@@ -9,13 +9,18 @@ from typing import ClassVar
 
 import numpy as np
 from scipy.special import gammainc, gammaincinv, ndtr
-from scipy.stats import poisson
 
 from ..market import Market
 from ..processes.ito_process import ItoProcess
 from ..processes.paths import Paths
 from .base import Model
 from .black_scholes import BlackScholes
+
+
+def _uniform(z: np.ndarray) -> np.ndarray:
+    """Standard normals to uniforms on (0, 1), kept away from the endpoints."""
+    tiny = np.finfo(float).eps
+    return np.clip(ndtr(z), tiny, 1 - tiny)
 
 
 @dataclass(frozen=True)
@@ -142,7 +147,7 @@ class CEV(Model):
             absorbing_zero=True,
         )
 
-    def _exact_step(self, x: np.ndarray, dt: float, mu: float, u: np.ndarray) -> np.ndarray:
+    def _exact_step(self, x: np.ndarray, dt: float, mu: float, z: np.ndarray) -> np.ndarray:
         """Exact transition of the absorbed CEV process (``beta < 0``) over ``dt`` from live
         values ``x``. Below, ``g = exponent = 1 + beta < 1``.
 
@@ -152,38 +157,45 @@ class CEV(Model):
         ``d = (1 - 2 g) / (1 - g) < 2`` absorbed at 0. By duality with BESQ(4 - d),
         with ``m = 1 / (2 (1 - g))`` and ``lam = Z_0 / (2 tau)``:
         draw ``G ~ Gamma(m)``; the path is absorbed if ``G > lam`` (probability
-        ``Q(m, lam)``), otherwise ``N ~ Poisson(lam - G)`` and ``Z_tau ~ 2 tau Gamma(N + 1)``.
-        ``u`` holds three independent uniforms per path (inverse-transform sampling).
+        ``Q(m, lam)``), otherwise ``Z_tau / tau`` is noncentral chi-square with 2 degrees of
+        freedom and noncentrality ``2 (lam - G)`` (the Poisson(lam - G) mixture of
+        ``2 Gamma(N + 1)``), sampled as ``(Z1 + sqrt(nc))^2 + Z2^2``. ``z`` holds three standard
+        normals per path: ``G`` by inverse transform from the first, ``Z1, Z2`` directly. No
+        Poisson inversion, so the step is continuous in the parameters (stable bumped greeks)
+        and stays finite when ``lam`` is huge (elasticity near 0).
         """
         k = 1.0 - self.exponent
         tau = self._time_change(mu, dt)
         c = self.scale**2 * k**2
         lam = x ** (2 * k) / c / (2 * tau)
-        g = gammaincinv(1.0 / (2 * k), u[:, 0])
+        g = gammaincinv(1.0 / (2 * k), _uniform(z[:, 0]))
         survived = g <= lam
         result = np.zeros_like(x)
-        n = poisson.ppf(u[survived, 1], lam[survived] - g[survived])
-        z_tau = 2 * tau * gammaincinv(n + 1.0, u[survived, 2])
-        result[survived] = np.exp(mu * dt) * (c * z_tau) ** (1.0 / (2 * k))
+        noncentrality = 2.0 * (lam[survived] - g[survived])
+        chi2 = (z[survived, 1] + np.sqrt(noncentrality)) ** 2 + z[survived, 2] ** 2
+        result[survived] = np.exp(mu * dt) * (c * tau * chi2) ** (1.0 / (2 * k))
         return result
 
     def _exact_step_positive(
-        self, x: np.ndarray, dt: float, mu: float, u: np.ndarray
+        self, x: np.ndarray, dt: float, mu: float, z: np.ndarray
     ) -> np.ndarray:
         """Exact transition for ``beta > 0`` (exponent ``g = 1 + beta > 1``, ``k = -beta``).
 
         ``Z = X^{2k} / (delta^2 k^2)`` is a squared Bessel process of dimension
         ``d = 2 + 1 / beta > 2``: it never reaches 0 (S never explodes) and S never reaches 0.
-        Its transition is noncentral chi-square: ``Z_tau = 2 tau Gamma(d / 2 + N)`` with
-        ``N ~ Poisson(Z_0 / (2 tau))``. Uses two of the three uniforms per path.
+        Its transition is noncentral chi-square, ``Z_tau / tau ~ chi2'(d, Z_0 / tau)``, sampled
+        as ``(Z1 + sqrt(nc))^2 + chi2_{d-1}`` with ``chi2_{d-1} = 2 Gamma((d - 1) / 2)`` by inverse
+        transform: continuous in the parameters and finite for any noncentrality. Uses two of
+        the three normals per path.
         """
         beta = self.elasticity
         k = -beta
         tau = self._time_change(mu, dt)
         c = self.scale**2 * k**2
         lam = x ** (2 * k) / c / (2 * tau)
-        n = poisson.ppf(u[:, 0], lam)
-        z_tau = 2 * tau * gammaincinv(1.0 + 0.5 / beta + n, u[:, 1])
+        d = 2.0 + 1.0 / beta
+        central = 2.0 * gammaincinv(0.5 * (d - 1.0), _uniform(z[:, 1]))
+        z_tau = tau * ((z[:, 0] + np.sqrt(2.0 * lam)) ** 2 + central)
         return np.exp(mu * dt) * (c * z_tau) ** (1.0 / (2 * k))
 
     def simulate(
@@ -203,8 +215,6 @@ class CEV(Model):
                     f"exact CEV needs normals of shape (n_paths, {times.size - 1}, 3), "
                     f"got {normals.shape}"
                 )
-            tiny = np.finfo(float).eps
-            uniforms = np.clip(ndtr(normals), tiny, 1 - tiny)
             mu = market.rate - market.dividend_yield
             spot = np.empty((normals.shape[0], times.size))
             spot[:, 0] = market.spot
@@ -213,7 +223,7 @@ class CEV(Model):
                 alive = x > 0
                 spot[:, i + 1] = 0.0
                 step = self._exact_step_positive if self.elasticity > 0 else self._exact_step
-                spot[alive, i + 1] = step(x[alive], dt, mu, uniforms[alive, i, :])
+                spot[alive, i + 1] = step(x[alive], dt, mu, normals[alive, i, :])
         else:
             spot = self.process(market).simulate(market.spot, times, normals[:, :, 0], scheme)
         log_vol = np.zeros_like(spot)

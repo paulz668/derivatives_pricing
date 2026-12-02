@@ -223,3 +223,34 @@ def test_positive_beta_no_nan():
         warnings.simplefilter("error")
         spot = model.simulate(MARKET, np.linspace(0, 2, 13), z, "exact").spot
     assert np.isfinite(spot).all() and (spot > 0).all()
+
+
+@pytest.mark.parametrize("beta", [-1e-5, 1e-5, -1e-3, 1e-3])
+def test_exact_sampler_near_zero_is_finite_and_black_scholes(beta):
+    # The Poisson mean grows like 1/beta^2 near zero; the sampler must stay finite and
+    # converge to geometric Brownian motion.
+    from derivatives_pricing.engines.analytic import AnalyticEngine
+    from derivatives_pricing.engines.monte_carlo import MonteCarloEngine
+    from derivatives_pricing.instruments import EuropeanOption
+
+    model, option = CEV(atm_scale(0.3, beta), beta), EuropeanOption(100, 2.0, True)
+    mc = MonteCarloEngine(model, n_paths=40_000, n_steps=1, seed=10).price(option, MARKET)
+    exact = AnalyticEngine(BlackScholes(0.3)).price(option, MARKET).value
+    assert np.isfinite(mc.value) and np.isfinite(mc.std_error)
+    assert abs(mc.value - exact) < 3 * mc.std_error + 0.01 * exact
+
+
+def test_exact_mc_greeks_are_stable_for_positive_beta():
+    from derivatives_pricing.engines.analytic import AnalyticEngine
+    from derivatives_pricing.engines.monte_carlo import MonteCarloEngine
+    from derivatives_pricing.instruments import EuropeanOption
+
+    model, option = CEV(atm_scale(0.3, 0.5), 0.5), EuropeanOption(100, 1.0, True)
+    which = ("delta", "gamma", "theta", "vega")
+    exact = AnalyticEngine(model).greeks(option, MARKET, which=which)
+    for seed in (1, 2, 3):
+        mc = MonteCarloEngine(model, n_paths=200_000, n_steps=1, seed=seed).greeks(
+            option, MARKET, which=which
+        )
+        for name in which:
+            assert mc[name] == pytest.approx(exact[name], rel=0.05), (seed, name)
