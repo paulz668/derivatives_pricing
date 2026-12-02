@@ -59,6 +59,7 @@ class PDEEngine(Engine):
             theta=self.theta,
             rannacher_steps=self.rannacher_steps,
             smooth_terminal=True,
+            absorbing_lower=self.model.pde_absorbing_zero,
         )
 
     def _s_max(self, a, reference: float, expiry: float, market: Market) -> float:

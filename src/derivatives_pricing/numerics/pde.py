@@ -66,6 +66,7 @@ def theta_method_pde_solver(
     theta: float = 0.5,
     rannacher_steps: int = 0,
     smooth_terminal: bool = False,
+    absorbing_lower: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Solve ``g_t + a(S) g_SS + b(S) g_S + c(S) g = 0`` backwards from ``g(S, t_max)``.
 
@@ -80,6 +81,10 @@ def theta_method_pde_solver(
     terminal value by its average over the surrounding grid cell, which restores
     second-order convergence for discontinuous payoffs (e.g. binaries).
 
+    With ``absorbing_lower`` the lower boundary is absorbing instead (e.g. CEV, whose
+    diffusion may blow up at 0): ``a`` and ``b`` are not evaluated at ``s_min`` and row 0
+    becomes ``g_t + c(s_min) g = 0``, i.e. the discounted terminal value at ``s_min``.
+
     Returns ``(g, s_grid, t_grid)`` with ``g`` of shape ``(M + 1, N + 1)``,
     ``g[:, -1] = terminal(s_grid)`` and ``g[:, 0]`` the solution at ``t = 0``.
     """
@@ -89,11 +94,16 @@ def theta_method_pde_solver(
     t_grid = np.linspace(0.0, t_max, N + 1)
     h, dt = s_grid[1] - s_grid[0], t_grid[1] - t_grid[0]
 
-    a_vals, b_vals, c_vals = (_evaluate(fn, s_grid) for fn in (a, b, c))
-    if not np.isclose(a_vals[0], 0.0, atol=1e-12):
-        raise ValueError(f"lower boundary is not degenerate: a(s_min) = {a_vals[0]}")
-    if b_vals[0] < 0:
-        raise ValueError(f"inflow at lower boundary: b(s_min) = {b_vals[0]} < 0")
+    c_vals = _evaluate(c, s_grid)
+    if absorbing_lower:
+        a_vals, b_vals = np.zeros_like(s_grid), np.zeros_like(s_grid)
+        a_vals[1:], b_vals[1:] = _evaluate(a, s_grid[1:]), _evaluate(b, s_grid[1:])
+    else:
+        a_vals, b_vals = _evaluate(a, s_grid), _evaluate(b, s_grid)
+        if not np.isclose(a_vals[0], 0.0, atol=1e-12):
+            raise ValueError(f"lower boundary is not degenerate: a(s_min) = {a_vals[0]}")
+        if b_vals[0] < 0:
+            raise ValueError(f"inflow at lower boundary: b(s_min) = {b_vals[0]} < 0")
 
     L = _operator(a_vals, b_vals, c_vals, h)
     identity = sp.identity(M + 1, format="csr")

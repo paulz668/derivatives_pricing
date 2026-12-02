@@ -70,3 +70,19 @@ def test_smooth_terminal_keeps_boundary_nodes_exact():
     g, s_grid, _ = theta_method_pde_solver(a, b, c, put, 0, 400, 1.0, 400, 10, smooth_terminal=True)
     assert g[0, -1] == 100.0
     assert g[-1, -1] == 0.0
+
+
+def test_absorbing_lower_row_is_discounted_terminal():
+    a, b, c = bs_coefficients()
+    put = lambda S: np.maximum(100 - S, 0)  # noqa: E731
+    g, _, _ = theta_method_pde_solver(a, b, c, put, 0, 400, 1.0, 200, 100, absorbing_lower=True)
+    # Crank-Nicolson integrates g' = r g with an O(dt^2) error (~1e-9 here), not exactly.
+    assert g[0, 0] == pytest.approx(100 * np.exp(-R * 1.0), rel=1e-8)
+
+
+def test_absorbing_lower_skips_degeneracy_check():
+    _, b, c = bs_coefficients()
+    g, _, _ = theta_method_pde_solver(
+        lambda S: 1 + 0 * S, b, c, lambda S: S, 0, 400, 1.0, 50, 20, absorbing_lower=True
+    )
+    assert np.isfinite(g).all()

@@ -1,0 +1,54 @@
+import numpy as np
+import pytest
+
+from derivatives_pricing.engines.analytic import AnalyticEngine
+from derivatives_pricing.engines.monte_carlo import MonteCarloEngine
+from derivatives_pricing.engines.pde import PDEEngine
+from derivatives_pricing.instruments import (
+    AssetOrNothingOption,
+    CashOrNothingOption,
+    EuropeanOption,
+)
+from derivatives_pricing.market import Market
+from derivatives_pricing.models import CEV
+
+
+def model(beta, vol=0.25):
+    return CEV(vol * 100 ** (1 - beta), beta)
+
+
+@pytest.mark.parametrize("beta", [-0.5, 0.5])
+@pytest.mark.parametrize("is_call", [True, False])
+@pytest.mark.parametrize("spot", [90.0, 100.0, 110.0])
+def test_cev_pde_matches_schroder(beta, is_call, spot):
+    market, option = Market(spot, 0.05, 0.02), EuropeanOption(100, 1.0, is_call)
+    pde = PDEEngine(model(beta)).price(option, market).value
+    exact = AnalyticEngine(model(beta)).price(option, market).value
+    assert pde == pytest.approx(exact, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "option", [CashOrNothingOption(100, 1.0, True), AssetOrNothingOption(100, 1.0, True)]
+)
+def test_cev_pde_binaries_match_monte_carlo(market, option):
+    cev = model(-0.5)
+    pde = PDEEngine(cev).price(option, market).value
+    mc = MonteCarloEngine(cev, n_paths=100_000, n_steps=1, scheme="exact", seed=4).price(
+        option, market
+    )
+    assert abs(pde - mc.value) < 3 * mc.std_error
+
+
+def test_cev_pde_greeks(market):
+    option = EuropeanOption(100, 1.0, True)
+    which = ("delta", "gamma")
+    pde = PDEEngine(model(0.5)).greeks(option, market, which=which)
+    exact = AnalyticEngine(model(0.5)).greeks(option, market, which=which)
+    for name in which:
+        assert pde[name] == pytest.approx(exact[name], rel=1e-2), name
+
+
+def test_cev_pde_coefficients_finite_away_from_zero(market):
+    a, b, c = model(-0.5).pde_coefficients(market)
+    S = np.array([1e-3, 1.0, 100.0])
+    assert np.isfinite(a(S)).all() and np.isfinite(b(S)).all() and np.isfinite(c(S)).all()

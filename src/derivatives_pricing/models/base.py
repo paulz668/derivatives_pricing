@@ -19,6 +19,8 @@ class Model:
 
     #: Name of the field that ``vega`` differentiates with respect to (``None``: no vega).
     vol_param: ClassVar[str | None] = None
+    #: Whether the PDE's lower boundary (S = 0) is absorbing rather than degenerate.
+    pde_absorbing_zero: ClassVar[bool] = False
     #: Number of independent Brownian drivers the model's simulation consumes.
     n_factors: ClassVar[int] = 1
     #: Discretisation schemes ``simulate`` supports.

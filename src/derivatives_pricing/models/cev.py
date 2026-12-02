@@ -33,6 +33,7 @@ class CEV(Model):
     scale: float
     elasticity: float
     vol_param: ClassVar[str | None] = "scale"
+    pde_absorbing_zero: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
         if not self.scale > 0:
@@ -51,6 +52,22 @@ class CEV(Model):
 
     def factors(self, scheme: str) -> int:
         return 3 if scheme == "exact" else 1
+
+    def pde_coefficients(self, market: Market):
+        """``a = delta^2 S^{2 beta} / 2``, ``b = (r - q) S``, ``c = -r``; ``a`` may be infinite at
+        ``S = 0`` for ``beta < 0``, so the PDE treats 0 as an absorbing boundary instead."""
+        delta, beta = self.scale, self.elasticity
+        mu, r = market.rate - market.dividend_yield, market.rate
+
+        def a(S):
+            with np.errstate(divide="ignore"):
+                return 0.5 * delta**2 * np.asarray(S, dtype=float) ** (2 * beta)
+
+        return (
+            a,
+            lambda S: mu * np.asarray(S, dtype=float),
+            lambda S: -r * np.ones_like(np.asarray(S, dtype=float)),
+        )
 
     def process(self, market: Market) -> ItoProcess:
         """The risk-neutral SDE with its derivatives, absorbed at zero."""
