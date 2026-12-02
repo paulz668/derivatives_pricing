@@ -17,13 +17,15 @@ and scaled by ``e^{2(r-q)(1-beta)T}`` (see ``CEV._exact_step``).
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 from scipy.stats import ncx2
 
 from ...instruments.vanilla import EuropeanOption
 from ...market import Market
 from ...models.cev import CEV
-from .registry import register_price
+from .registry import UnsupportedTerms, register_price
 
 
 @register_price(CEV, EuropeanOption)
@@ -39,6 +41,25 @@ def cev_european_price(model: CEV, option: EuropeanOption, market: Market) -> fl
     c = (S * np.exp((r - q) * T)) ** (2 * k) / (k**2 * v)
     asset_term = S * np.exp(-q * T)
     cash_term = K * np.exp(-r * T)
-    if option.is_call:
-        return asset_term * ncx2.sf(a, b + 2, c) - cash_term * ncx2.cdf(c, b, a)
-    return cash_term * ncx2.sf(c, b, a) - asset_term * ncx2.cdf(a, b + 2, c)
+    # scipy's noncentral chi-square loses accuracy (NaN, or values outside [0, 1]) when the
+    # noncentrality is huge, i.e. beta -> 1 or T -> 0: check the result instead of trusting it.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        if option.is_call:
+            value = asset_term * ncx2.sf(a, b + 2, c) - cash_term * ncx2.cdf(c, b, a)
+        else:
+            value = cash_term * ncx2.sf(c, b, a) - asset_term * ncx2.cdf(a, b + 2, c)
+    tolerance = 1e-9 * max(S, K)
+    # No-arbitrage bounds also catch positive garbage.
+    intrinsic = option.is_call * (asset_term - cash_term) + (not option.is_call) * (
+        cash_term - asset_term
+    )
+    upper = asset_term if option.is_call else cash_term
+    if not np.isfinite(value) or not (
+        max(intrinsic, 0.0) - tolerance <= value <= upper + tolerance
+    ):
+        raise UnsupportedTerms(
+            f"noncentral chi-square evaluation failed (noncentrality {c:.3g}, value {value:.3g}); "
+            "elasticity too close to 1 or expiry too short for the Schroder formula"
+        )
+    return max(float(value), 0.0)

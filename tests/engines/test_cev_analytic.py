@@ -101,3 +101,23 @@ def test_beta_zero_with_drift_matches_time_changed_images(strike):
     expected = np.exp(-r * T) * np.exp(mu * T) * (bachelier(spot) - bachelier(-spot))
     call = price(CEV(delta, 0.0), EuropeanOption(strike, T, True), Market(spot, r, q))
     assert call == pytest.approx(expected, rel=1e-10)
+
+
+@pytest.mark.parametrize(
+    "beta,expiry,strike", [(0.99, 1e-6, 100.0), (0.999, 1e-4, 100.0), (0.9999, 0.01, 110.0)]
+)
+def test_noncentral_chi_square_failure_raises(beta, expiry, strike):
+    # scipy's noncentral chi-square breaks down for huge noncentrality: never return NaN or a
+    # negative price, raise instead.
+    import warnings
+
+    from derivatives_pricing.engines.base import UnsupportedCombination
+
+    model, market = CEV(atm_scale(0.25, beta), beta), Market(100, 0.05, 0.01)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            value = price(model, EuropeanOption(strike, expiry, True), market)
+        except UnsupportedCombination:
+            return
+    assert np.isfinite(value) and value >= 0
