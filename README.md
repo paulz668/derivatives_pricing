@@ -131,8 +131,8 @@ approximation (about 1% off at daily monitoring, several percent with few fixing
 unreliable within about a step's standard deviation of the barrier; it refuses spot
 already beyond a discretely monitored barrier). Where a closed form cannot be evaluated
 reliably — Heston with almost no accrued variance (v0 ≈ 0 and a few days to expiry), CEV
-with β within ~0.01 of 0 or a vanishing expiry — the engine raises an error instead of
-returning a number.
+with a vanishing expiry — the engine raises an error instead of returning a number. CEV with
+|β| < 10⁻⁶ is priced as Black-Scholes at the local volatility δ S^β (error O(β)).
 
 ## PDE solver
 
