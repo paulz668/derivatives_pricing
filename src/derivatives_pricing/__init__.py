@@ -7,6 +7,7 @@ from .engines import (
     PricingResult,
     UnsupportedCombination,
 )
+from .implied_vol import implied_volatility
 from .instruments import (
     AsianOption,
     AssetOrNothingOption,
@@ -34,4 +35,5 @@ __all__ = [
     "PDEEngine",
     "PricingResult",
     "UnsupportedCombination",
+    "implied_volatility",
 ]
