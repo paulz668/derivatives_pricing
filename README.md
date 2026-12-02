@@ -79,8 +79,8 @@ Heston uses full truncation, so the variance stays usable when the Feller condit
 
 ## Verification
 
-Every price the library produces is checked against an independent method in the test
-suite (`pytest`, about 1.5 minutes):
+Every pricing method is checked against an independent one in the test suite (`pytest`,
+about 2 minutes), over the parameter ranges the tests cover:
 
 - **Cross-engine matrix** (`tests/test_cross_engine.py`): every model × instrument pair
   with a closed form is priced by Monte Carlo (within 3 standard errors) and, where the
@@ -97,8 +97,13 @@ suite (`pytest`, about 1.5 minutes):
 - **Discretisation:** measured strong and weak convergence orders of every scheme (see
   above); analytic greeks against finite differences.
 
-The barrier BGK correction is an approximation: about 1% off at daily monitoring and
-several percent with few fixings when the payoff is large near the barrier.
+Known limits, by design rather than by accident: the barrier BGK correction is an
+approximation (about 1% off at daily monitoring, several percent with few fixings, and
+unreliable within about a step's standard deviation of the barrier; it refuses spot
+already beyond a discretely monitored barrier). Where a closed form cannot be evaluated
+reliably — Heston with almost no accrued variance (v0 ≈ 0 and a few days to expiry), CEV
+with β within ~0.01 of 1 or a vanishing expiry — the engine raises an error instead of
+returning a number.
 
 ## PDE solver
 
