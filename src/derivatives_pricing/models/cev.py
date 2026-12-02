@@ -121,12 +121,12 @@ class CEV(Model):
         infinite at ``S = 0`` for small exponents, so the PDE treats 0 as absorbing."""
         if self.elasticity == 0:
             return self.black_scholes.pde_coefficients(market)
-        delta, beta = self.scale, self.exponent
+        delta, g = self.scale, self.exponent
         mu, r = market.rate - market.dividend_yield, market.rate
 
         def a(S):
             with np.errstate(divide="ignore"):
-                return 0.5 * delta**2 * np.asarray(S, dtype=float) ** (2 * beta)
+                return 0.5 * delta**2 * np.asarray(S, dtype=float) ** (2 * g)
 
         return (
             a,
@@ -136,14 +136,14 @@ class CEV(Model):
 
     def process(self, market: Market) -> ItoProcess:
         """The risk-neutral SDE with its derivatives, absorbed at zero."""
-        mu, delta, beta = market.rate - market.dividend_yield, self.scale, self.exponent
+        mu, delta, g = market.rate - market.dividend_yield, self.scale, self.exponent
         return ItoProcess(
             drift=lambda x: mu * x,
-            diffusion=lambda x: delta * x**beta,
+            diffusion=lambda x: delta * x**g,
             drift_dx=lambda x: np.full_like(x, mu),
             drift_dxx=lambda x: np.zeros_like(x),
-            diffusion_dx=lambda x: delta * beta * x ** (beta - 1),
-            diffusion_dxx=lambda x: delta * beta * (beta - 1) * x ** (beta - 2),
+            diffusion_dx=lambda x: delta * g * x ** (g - 1),
+            diffusion_dxx=lambda x: delta * g * (g - 1) * x ** (g - 2),
             absorbing_zero=True,
         )
 
