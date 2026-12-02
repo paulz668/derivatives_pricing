@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 import numpy as np
-from scipy.special import gammaincinv, ndtr
+from scipy.special import gammainc, gammaincinv, ndtr
 from scipy.stats import poisson
 
 from ..market import Market
@@ -70,6 +70,37 @@ class CEV(Model):
             available += ("second_order",)
         return available
 
+    @property
+    def scheme_note(self) -> str:
+        """Why discretisation schemes are restricted, for error messages."""
+        if self.elasticity > 0:
+            return (
+                "discretisation schemes are not offered for elasticity > 0: the diffusion grows "
+                "superlinearly and Euler-type schemes have diverging moments; use 'exact'"
+            )
+        return "Milstein needs elasticity >= -1/2 and second_order >= -1/3"
+
+    def _time_change(self, mu: float, dt: float) -> float:
+        """``tau = (1 - e^{-2 mu k dt}) / (2 mu k)`` with ``k = 1 - exponent``."""
+        rate = 2.0 * mu * (1.0 - self.exponent)
+        return dt if abs(rate) < 1e-12 else -np.expm1(-rate * dt) / rate
+
+    def expected_terminal(self, market: Market, T: float) -> float:
+        """``E[S_T]`` under the risk-neutral measure.
+
+        The forward ``S e^{(r-q)T}`` for ``beta <= 0``. For ``beta > 0`` the discounted price is a
+        strict local martingale: by the h-transform between BESQ(d) and absorbed BESQ(4 - d),
+        ``E[S_T] = S e^{(r-q)T} P(1 / (2 beta), Z_0 / (2 tau))`` with ``P`` the regularised lower
+        incomplete gamma function and ``Z_0 = S^{-2 beta} / (delta beta)^2``.
+        """
+        mu = market.rate - market.dividend_yield
+        forward = market.spot * np.exp(mu * T)
+        if self.elasticity <= 0:
+            return float(forward)
+        beta, tau = self.elasticity, self._time_change(mu, T)
+        z0 = market.spot ** (-2 * beta) / (self.scale * beta) ** 2
+        return float(forward * gammainc(1.0 / (2 * beta), z0 / (2 * tau)))
+
     def factors(self, scheme: str) -> int:
         if self.elasticity == 0:
             return 1
@@ -120,8 +151,7 @@ class CEV(Model):
         ``u`` holds three independent uniforms per path (inverse-transform sampling).
         """
         k = 1.0 - self.exponent
-        rate = 2.0 * mu * k
-        tau = dt if abs(rate) < 1e-12 else -np.expm1(-rate * dt) / rate
+        tau = self._time_change(mu, dt)
         c = self.scale**2 * k**2
         lam = x ** (2 * k) / c / (2 * tau)
         g = gammaincinv(1.0 / (2 * k), u[:, 0])
@@ -132,6 +162,25 @@ class CEV(Model):
         result[survived] = np.exp(mu * dt) * (c * z_tau) ** (1.0 / (2 * k))
         return result
 
+    def _exact_step_positive(
+        self, x: np.ndarray, dt: float, mu: float, u: np.ndarray
+    ) -> np.ndarray:
+        """Exact transition for ``beta > 0`` (exponent ``g = 1 + beta > 1``, ``k = -beta``).
+
+        ``Z = X^{2k} / (delta^2 k^2)`` is a squared Bessel process of dimension
+        ``d = 2 + 1 / beta > 2``: it never reaches 0 (S never explodes) and S never reaches 0.
+        Its transition is noncentral chi-square: ``Z_tau = 2 tau Gamma(d / 2 + N)`` with
+        ``N ~ Poisson(Z_0 / (2 tau))``. Uses two of the three uniforms per path.
+        """
+        beta = self.elasticity
+        k = -beta
+        tau = self._time_change(mu, dt)
+        c = self.scale**2 * k**2
+        lam = x ** (2 * k) / c / (2 * tau)
+        n = poisson.ppf(u[:, 0], lam)
+        z_tau = 2 * tau * gammaincinv(1.0 + 0.5 / beta + n, u[:, 1])
+        return np.exp(mu * dt) * (c * z_tau) ** (1.0 / (2 * k))
+
     def simulate(
         self, market: Market, times: np.ndarray, normals: np.ndarray, scheme: str
     ) -> Paths:
@@ -141,8 +190,6 @@ class CEV(Model):
             )
         if self.elasticity == 0:
             return self.black_scholes.simulate(market, times, normals, scheme)
-        if self.elasticity > 0:
-            raise ValueError("exact sampling for elasticity > 0 is not implemented yet")
         times = np.asarray(times, dtype=float)
         normals = np.asarray(normals, dtype=float)
         if scheme == "exact":
@@ -160,7 +207,8 @@ class CEV(Model):
                 x = spot[:, i]
                 alive = x > 0
                 spot[:, i + 1] = 0.0
-                spot[alive, i + 1] = self._exact_step(x[alive], dt, mu, uniforms[alive, i, :])
+                step = self._exact_step_positive if self.elasticity > 0 else self._exact_step
+                spot[alive, i + 1] = step(x[alive], dt, mu, uniforms[alive, i, :])
         else:
             spot = self.process(market).simulate(market.spot, times, normals[:, :, 0], scheme)
         log_vol = np.zeros_like(spot)

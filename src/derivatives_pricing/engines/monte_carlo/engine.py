@@ -69,8 +69,13 @@ class MonteCarloEngine(Engine):
         if self.antithetic and self.n_paths % 2:
             raise ValueError(f"antithetic sampling needs an even n_paths, got {self.n_paths}")
         if self.scheme not in self.model.schemes:
+            note = getattr(self.model, "scheme_note", "")
             raise UnsupportedCombination(
-                self, self.model, None, f"scheme {self.scheme!r} not in {self.model.schemes}"
+                self,
+                self.model,
+                None,
+                f"scheme {self.scheme!r} not in {self.model.schemes}"
+                + (f"; {note}" if note else ""),
             )
 
     def _spot_bump(self, greek: str, spot: float) -> float:

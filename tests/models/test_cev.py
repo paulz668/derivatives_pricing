@@ -156,3 +156,70 @@ def test_beta_zero_is_black_scholes():
         np.testing.assert_array_equal(
             cev.simulate(MARKET, times, z, scheme).spot, bs.simulate(MARKET, times, z, scheme).spot
         )
+
+
+def positive_beta_cdf(model, market, T):
+    """P(S_T <= s) for beta > 0, from the noncentral chi-square law of
+    Z = S^{-2 beta} / (delta beta)^2."""
+    from scipy.stats import ncx2
+
+    beta, delta = model.elasticity, model.scale
+    mu = market.rate - market.dividend_yield
+    k = -beta
+    tau = -np.expm1(-2 * mu * k * T) / (2 * mu * k) if mu else T
+    c = delta**2 * k**2
+    z0 = market.spot ** (2 * k) / c
+    d = 2 + 1 / beta
+
+    def cdf(s):
+        x = np.asarray(s) * np.exp(-mu * T)
+        return ncx2.sf(x ** (2 * k) / c / tau, d, z0 / tau)
+
+    return cdf
+
+
+@pytest.mark.parametrize("beta", [0.3, 0.7])
+def test_positive_beta_transition_matches_density(beta):
+    from scipy.stats import kstest
+
+    model, T = CEV(atm_scale(0.4, beta), beta), 1.0
+    z = np.random.default_rng(7).standard_normal((200_000, 1, 3))
+    spot = model.simulate(MARKET, np.array([0.0, T]), z, "exact").spot[:, -1]
+    assert kstest(spot, positive_beta_cdf(model, MARKET, T)).pvalue > 1e-3
+
+
+def test_positive_beta_is_strict_local_martingale():
+    model, T = CEV(atm_scale(1.0, 0.7), 0.7), 1.0
+    z = np.random.default_rng(8).standard_normal((200_000, 1, 3))
+    terminal = model.simulate(MARKET, np.array([0.0, T]), z, "exact").spot[:, -1]
+    se = terminal.std(ddof=1) / np.sqrt(terminal.size)
+    expected = model.expected_terminal(MARKET, T)
+    assert abs(terminal.mean() - expected) < 3 * se
+    assert 100 * np.exp((0.05 - 0.02) * T) - expected > 10 * se
+
+
+def test_expected_terminal_is_forward_when_not_positive():
+    for beta in (-0.5, 0.0):
+        assert CEV(1.0, beta).expected_terminal(MARKET, 2.0) == pytest.approx(
+            100 * np.exp(0.03 * 2.0), rel=1e-14
+        )
+
+
+def test_positive_beta_rejects_discretisation():
+    from derivatives_pricing.engines.base import UnsupportedCombination
+    from derivatives_pricing.engines.monte_carlo import MonteCarloEngine
+
+    model = CEV(atm_scale(0.25, 0.5), 0.5)
+    assert model.schemes == ("exact",)
+    for scheme in ("euler", "milstein", "second_order"):
+        with pytest.raises(UnsupportedCombination, match="superlinear"):
+            MonteCarloEngine(model, scheme=scheme)
+
+
+def test_positive_beta_no_nan():
+    model = CEV(atm_scale(0.8, 0.5), 0.5)
+    z = np.random.default_rng(9).standard_normal((20_000, 12, 3))
+    with np.errstate(all="raise"), warnings.catch_warnings():
+        warnings.simplefilter("error")
+        spot = model.simulate(MARKET, np.linspace(0, 2, 13), z, "exact").spot
+    assert np.isfinite(spot).all() and (spot > 0).all()
