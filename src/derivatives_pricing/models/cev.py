@@ -1,4 +1,6 @@
-"""Constant elasticity of variance (CEV) model: dS = (r - q) S dt + delta S^beta dW."""
+"""Constant elasticity of variance (CEV) model, parametrised as in the author's lecture notes:
+local volatility ``sigma(S) = delta S^beta``, i.e. ``dS = (r - q) S dt + delta S^(1 + beta) dW``.
+"""
 
 from __future__ import annotations
 
@@ -13,21 +15,25 @@ from ..market import Market
 from ..processes.ito_process import ItoProcess
 from ..processes.paths import Paths
 from .base import Model
+from .black_scholes import BlackScholes
 
 
 @dataclass(frozen=True)
 class CEV(Model):
     """CEV model with scale ``delta > 0`` and elasticity ``beta`` in (-1, 1).
 
-    The local volatility of log S is ``delta * S**(beta - 1)``; ``beta -> 1`` recovers
-    Black-Scholes with ``sigma = delta``. Zero is attainable and absorbing.
+    The local volatility is ``delta * S**beta`` and the diffusion exponent is
+    ``exponent = 1 + beta``. Three regimes:
 
-    Schemes: ``"exact"`` samples the absorbed transition exactly (squared Bessel /
-    gamma-Poisson representation, see ``_exact_step``); ``"euler"`` always; ``"milstein"``
-    only for ``beta >= 1/2`` and ``"second_order"`` only for ``beta >= 2/3`` — below those
-    the schemes' correction terms (~ S**(2 beta - 1), ~ S**(3 beta - 2)) are unbounded near
-    the absorbing zero and the estimates become heavy-tailed. Discretisation schemes are
-    biased when absorption is likely; prefer ``"exact"`` there.
+    - ``beta < 0``: volatility falls as the price rises; 0 is attainable and absorbing.
+    - ``beta = 0``: Black-Scholes with ``sigma = delta`` (every engine delegates).
+    - ``beta > 0``: 0 is unattainable; the discounted price is a strict local martingale.
+
+    Schemes: ``"exact"`` samples the transition exactly (squared Bessel / gamma-Poisson
+    representation, see ``_exact_step``). For ``beta < 0`` also ``"euler"``, ``"milstein"``
+    (``beta >= -1/2``) and ``"second_order"`` (``beta >= -1/3``): below those the correction
+    terms are unbounded near the absorbing zero. Discretisation schemes are biased when
+    absorption is likely; prefer ``"exact"`` there.
     """
 
     scale: float
@@ -42,21 +48,39 @@ class CEV(Model):
             raise ValueError(f"elasticity must lie in (-1, 1), got {self.elasticity}")
 
     @property
+    def exponent(self) -> float:
+        """Diffusion exponent ``1 + beta`` in ``dS = ... + delta S^exponent dW``."""
+        return 1.0 + self.elasticity
+
+    @property
+    def black_scholes(self) -> BlackScholes:
+        """The Black-Scholes model this CEV reduces to when ``beta = 0``."""
+        return BlackScholes(self.scale)
+
+    @property
     def schemes(self) -> tuple[str, ...]:  # type: ignore[override]
+        if self.elasticity == 0:
+            return BlackScholes.schemes
+        if self.elasticity > 0:
+            return ("exact",)
         available = ("exact", "euler")
-        if self.elasticity >= 0.5:
+        if self.elasticity >= -0.5:
             available += ("milstein",)
-        if self.elasticity >= 2 / 3:
+        if self.elasticity >= -1 / 3:
             available += ("second_order",)
         return available
 
     def factors(self, scheme: str) -> int:
+        if self.elasticity == 0:
+            return 1
         return 3 if scheme == "exact" else 1
 
     def pde_coefficients(self, market: Market):
-        """``a = delta^2 S^{2 beta} / 2``, ``b = (r - q) S``, ``c = -r``; ``a`` may be infinite at
-        ``S = 0`` for ``beta < 0``, so the PDE treats 0 as an absorbing boundary instead."""
-        delta, beta = self.scale, self.elasticity
+        """``a = delta^2 S^{2 exponent} / 2``, ``b = (r - q) S``, ``c = -r``; ``a`` may be
+        infinite at ``S = 0`` for small exponents, so the PDE treats 0 as absorbing."""
+        if self.elasticity == 0:
+            return self.black_scholes.pde_coefficients(market)
+        delta, beta = self.scale, self.exponent
         mu, r = market.rate - market.dividend_yield, market.rate
 
         def a(S):
@@ -71,7 +95,7 @@ class CEV(Model):
 
     def process(self, market: Market) -> ItoProcess:
         """The risk-neutral SDE with its derivatives, absorbed at zero."""
-        mu, delta, beta = market.rate - market.dividend_yield, self.scale, self.elasticity
+        mu, delta, beta = market.rate - market.dividend_yield, self.scale, self.exponent
         return ItoProcess(
             drift=lambda x: mu * x,
             diffusion=lambda x: delta * x**beta,
@@ -83,18 +107,19 @@ class CEV(Model):
         )
 
     def _exact_step(self, x: np.ndarray, dt: float, mu: float, u: np.ndarray) -> np.ndarray:
-        """Exact transition of the absorbed CEV process over ``dt`` from live values ``x``.
+        """Exact transition of the absorbed CEV process (``beta < 0``) over ``dt`` from live
+        values ``x``. Below, ``g = exponent = 1 + beta < 1``.
 
         ``S_t = e^{mu t} X_{tau(t)}`` with ``X`` driftless CEV and
-        ``tau(t) = (1 - e^{-2 mu (1 - beta) t}) / (2 mu (1 - beta))``.
-        ``Z = X^{2(1-beta)} / (delta^2 (1-beta)^2)`` is a squared Bessel process of dimension
-        ``d = (1 - 2 beta) / (1 - beta) < 2`` absorbed at 0. By duality with BESQ(4 - d),
-        with ``m = 1 / (2 (1 - beta))`` and ``lam = Z_0 / (2 tau)``:
+        ``tau(t) = (1 - e^{-2 mu (1 - g) t}) / (2 mu (1 - g))``.
+        ``Z = X^{2(1-g)} / (delta^2 (1-g)^2)`` is a squared Bessel process of dimension
+        ``d = (1 - 2 g) / (1 - g) < 2`` absorbed at 0. By duality with BESQ(4 - d),
+        with ``m = 1 / (2 (1 - g))`` and ``lam = Z_0 / (2 tau)``:
         draw ``G ~ Gamma(m)``; the path is absorbed if ``G > lam`` (probability
         ``Q(m, lam)``), otherwise ``N ~ Poisson(lam - G)`` and ``Z_tau ~ 2 tau Gamma(N + 1)``.
         ``u`` holds three independent uniforms per path (inverse-transform sampling).
         """
-        k = 1.0 - self.elasticity
+        k = 1.0 - self.exponent
         rate = 2.0 * mu * k
         tau = dt if abs(rate) < 1e-12 else -np.expm1(-rate * dt) / rate
         c = self.scale**2 * k**2
@@ -114,6 +139,10 @@ class CEV(Model):
             raise ValueError(
                 f"CEV with elasticity {self.elasticity} supports {self.schemes}, got {scheme!r}"
             )
+        if self.elasticity == 0:
+            return self.black_scholes.simulate(market, times, normals, scheme)
+        if self.elasticity > 0:
+            raise ValueError("exact sampling for elasticity > 0 is not implemented yet")
         times = np.asarray(times, dtype=float)
         normals = np.asarray(normals, dtype=float)
         if scheme == "exact":
@@ -136,5 +165,5 @@ class CEV(Model):
             spot = self.process(market).simulate(market.spot, times, normals[:, :, 0], scheme)
         log_vol = np.zeros_like(spot)
         alive = spot > 0
-        log_vol[alive] = self.scale * spot[alive] ** (self.elasticity - 1)
+        log_vol[alive] = self.scale * spot[alive] ** self.elasticity
         return Paths(times=times, spot=spot, log_vol=log_vol)

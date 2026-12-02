@@ -14,10 +14,10 @@ from derivatives_pricing.models import CEV
 
 
 def model(beta, vol=0.25):
-    return CEV(vol * 100 ** (1 - beta), beta)
+    return CEV(vol * 100 ** (-beta), beta)  # local vol at 100 equals vol
 
 
-@pytest.mark.parametrize("beta", [-0.5, 0.5])
+@pytest.mark.parametrize("beta", [-0.9, -0.5])
 @pytest.mark.parametrize("is_call", [True, False])
 @pytest.mark.parametrize("spot", [90.0, 100.0, 110.0])
 def test_cev_pde_matches_schroder(beta, is_call, spot):
@@ -31,7 +31,7 @@ def test_cev_pde_matches_schroder(beta, is_call, spot):
     "option", [CashOrNothingOption(100, 1.0, True), AssetOrNothingOption(100, 1.0, True)]
 )
 def test_cev_pde_binaries_match_monte_carlo(market, option):
-    cev = model(-0.5)
+    cev = model(-0.9)
     pde = PDEEngine(cev).price(option, market).value
     mc = MonteCarloEngine(cev, n_paths=100_000, n_steps=1, scheme="exact", seed=4).price(
         option, market
@@ -42,13 +42,13 @@ def test_cev_pde_binaries_match_monte_carlo(market, option):
 def test_cev_pde_greeks(market):
     option = EuropeanOption(100, 1.0, True)
     which = ("delta", "gamma")
-    pde = PDEEngine(model(0.5)).greeks(option, market, which=which)
-    exact = AnalyticEngine(model(0.5)).greeks(option, market, which=which)
+    pde = PDEEngine(model(-0.5)).greeks(option, market, which=which)
+    exact = AnalyticEngine(model(-0.5)).greeks(option, market, which=which)
     for name in which:
         assert pde[name] == pytest.approx(exact[name], rel=1e-2), name
 
 
 def test_cev_pde_coefficients_finite_away_from_zero(market):
-    a, b, c = model(-0.5).pde_coefficients(market)
+    a, b, c = model(-0.9).pde_coefficients(market)
     S = np.array([1e-3, 1.0, 100.0])
     assert np.isfinite(a(S)).all() and np.isfinite(b(S)).all() and np.isfinite(c(S)).all()

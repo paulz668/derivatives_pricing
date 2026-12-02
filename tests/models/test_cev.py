@@ -16,8 +16,8 @@ def normals(n_paths, n_steps, seed=0, factors=1):
 
 
 def atm_scale(vol, beta, spot=100.0):
-    """Scale giving local volatility ``vol`` at ``spot``: delta * spot**(beta - 1) = vol."""
-    return vol * spot ** (1 - beta)
+    """Scale giving local volatility ``vol`` at ``spot``: delta * spot**beta = vol."""
+    return vol * spot ** (-beta)
 
 
 @pytest.mark.parametrize(
@@ -25,32 +25,35 @@ def atm_scale(vol, beta, spot=100.0):
 )
 def test_validation(kwargs):
     with pytest.raises(ValueError):
-        CEV(**({"scale": 1.0, "elasticity": 0.5} | kwargs))
+        CEV(**({"scale": 1.0, "elasticity": -0.5} | kwargs))
 
 
 def test_parameters():
-    model = CEV(scale=2.0, elasticity=0.5)
-    assert (model.scale, model.elasticity, CEV.vol_param) == (2.0, 0.5, "scale")
+    model = CEV(scale=2.0, elasticity=-0.5)
+    assert (model.scale, model.elasticity, CEV.vol_param) == (2.0, -0.5, "scale")
+    assert model.exponent == 0.5
 
 
 @pytest.mark.parametrize(
     "beta,schemes",
     [
-        (-0.5, ("exact", "euler")),
-        (0.3, ("exact", "euler")),
-        (0.5, ("exact", "euler", "milstein")),
-        (0.7, ("exact", "euler", "milstein", "second_order")),
+        (-0.7, ("exact", "euler")),
+        (-0.5, ("exact", "euler", "milstein")),
+        (-0.3, ("exact", "euler", "milstein", "second_order")),
+        (0.0, ("exact", "euler", "milstein", "second_order")),
+        (0.4, ("exact",)),
     ],
 )
 def test_schemes_depend_on_elasticity(beta, schemes):
-    # Milstein's correction ~ x**(2 beta - 1) and the second-order terms ~ x**(3 beta - 2)
-    # are unbounded near the absorbing zero unless beta >= 1/2 (resp. 2/3).
+    # With diffusion delta S^(1+beta), Milstein's correction ~ S^(2 beta + 1) / S and the
+    # second-order terms are unbounded near the absorbing zero unless beta >= -1/2
+    # (resp. -1/3); for beta > 0 the diffusion is superlinear and only exact sampling is safe.
     assert CEV(1.0, beta).schemes == schemes
 
 
 @pytest.mark.parametrize(
     "beta,scheme",
-    [(b, s) for b in (-0.5, 0.5, 0.7) for s in CEV(1.0, b).schemes],
+    [(b, s) for b in (-0.9, -0.5, -0.3) for s in CEV(1.0, b).schemes],
 )
 def test_martingale(scheme, beta):
     T = 1.0
@@ -79,13 +82,13 @@ def test_absorption_no_nan():
 
 
 def test_log_vol_is_local_vol():
-    model = CEV(2.0, 0.5)
+    model = CEV(2.0, -0.5)
     paths = model.simulate(MARKET, np.linspace(0, 1, 5), normals(10, 4), "euler")
-    np.testing.assert_allclose(paths.log_vol, 2.0 * paths.spot**-0.5)
+    np.testing.assert_allclose(paths.log_vol, 2.0 * paths.spot**-0.5)  # delta S^beta
 
 
-def test_near_one_matches_black_scholes():
-    T, beta = 1.0, 0.999
+def test_near_zero_matches_black_scholes():
+    T, beta = 1.0, -0.001
     model = CEV(atm_scale(0.25, beta), beta)
     spot = model.simulate(MARKET, np.linspace(0, T, 201), normals(100_000, 200), "euler").spot
     payoff = np.exp(-0.05 * T) * np.maximum(spot[:, -1] - 100, 0)
@@ -94,17 +97,17 @@ def test_near_one_matches_black_scholes():
     assert abs(payoff.mean() - exact) < 3 * se + 0.005 * exact
 
 
-HARSH = CEV(atm_scale(0.6, -0.5), -0.5)  # absorption is likely: local vol 60%, T = 2
+HARSH = CEV(atm_scale(0.6, -0.9), -0.9)  # absorption is likely: local vol 60%, T = 2
 
 
 def test_exact_absorption_probability():
     from scipy.special import gammaincc
 
-    T, beta = 2.0, -0.5
+    T, beta = 2.0, -0.9
     market = Market(100, 0.03, 0.03)  # no drift: tau = T
     z = np.random.default_rng(3).standard_normal((200_000, 1, 3))
     spot = HARSH.simulate(market, np.array([0.0, T]), z, "exact").spot
-    k = 1 - beta
+    k = -beta  # 1 - exponent
     lam = 100 ** (2 * k) / (HARSH.scale**2 * k**2) / (2 * T)
     expected = gammaincc(1 / (2 * k), lam)
     absorbed = (spot[:, -1] == 0).mean()
@@ -124,7 +127,7 @@ def test_exact_martingale_when_absorption_likely(n_steps):
 
 
 def test_exact_agrees_with_fine_euler():
-    T, beta = 1.0, 0.5
+    T, beta = 1.0, -0.5
     model = CEV(atm_scale(0.25, beta), beta)
     exact = model.simulate(
         MARKET,
@@ -143,3 +146,13 @@ def test_exact_agrees_with_fine_euler():
 def test_exact_uses_three_factors():
     assert HARSH.factors("exact") == 3
     assert HARSH.factors("euler") == 1
+
+
+def test_beta_zero_is_black_scholes():
+    cev, bs = CEV(0.25, 0.0), BlackScholes(0.25)
+    assert cev.schemes == bs.schemes
+    times, z = np.linspace(0, 1, 5), normals(100, 4)
+    for scheme in bs.schemes:
+        np.testing.assert_array_equal(
+            cev.simulate(MARKET, times, z, scheme).spot, bs.simulate(MARKET, times, z, scheme).spot
+        )

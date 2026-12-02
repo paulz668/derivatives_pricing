@@ -43,8 +43,9 @@ print(f"delta {greeks['delta']:.4f}")
 | Asian (arithmetic / geometric, fixed / floating) | BS geometric fixed-strike (continuous or n fixings) | — | BS, CEV, Heston |
 | Barrier (up / down, in / out, rebate) | BS (Reiner–Rubinstein; n fixings via the Broadie–Glasserman–Kou correction) | — | BS, CEV, Heston |
 
-Models: Black-Scholes; CEV, `dS = (r − q)S dt + δ S^β dW` with β ∈ (−1, 1) and absorption
-at zero; Heston stochastic volatility. Asian and barrier options support continuous or
+Models: Black-Scholes; CEV with local volatility `δ S^β`, i.e.
+`dS = (r − q)S dt + δ S^(1+β) dW` with β ∈ (−1, 1) (absorbed at zero for β < 0, Black-Scholes
+at β = 0); Heston stochastic volatility. Asian and barrier options support continuous or
 discrete (n fixings) monitoring.
 
 Greeks: closed-form where available, otherwise central bump-and-reprice (Monte Carlo
@@ -67,8 +68,8 @@ Brownian motion:
 |---|---|---|---|
 | `exact` | — | — | Black-Scholes; CEV (squared-Bessel / gamma–Poisson sampling, exact absorption) |
 | `euler` | 0.5 (measured 0.48) | 1 (measured 0.92) | all |
-| `milstein` | 1 (measured 0.92) | 1 | Black-Scholes, CEV with β ≥ ½, Heston (on the variance) |
-| `second_order` (simplified weak order-2.0 Taylor) | 1 | 2 (measured 1.92) | Black-Scholes, CEV with β ≥ ⅔ |
+| `milstein` | 1 (measured 0.92) | 1 | Black-Scholes, CEV with −½ ≤ β ≤ 0, Heston (on the variance) |
+| `second_order` (simplified weak order-2.0 Taylor) | 1 | 2 (measured 1.92) | Black-Scholes, CEV with −⅓ ≤ β ≤ 0 |
 
 Each model's default scheme is its first: `exact` for Black-Scholes and CEV, `euler`
 for Heston. For CEV, Milstein's and the second-order scheme's correction terms are
@@ -87,12 +88,12 @@ about 2 minutes), over the parameter ranges the tests cover:
   model has a PDE, by finite differences (within 0.1%).
 - **Published benchmark:** Heston call of Fang & Oosterlee (2008), 5.785155450,
   reproduced to 3·10⁻⁹.
-- **Independent closed forms:** CEV with β = 0 against the method-of-images solution
+- **Independent closed forms:** Schroder's formula at diffusion exponent 0 against the method-of-images solution
   for absorbed Brownian motion (with and without drift); a Reiner–Rubinstein
   down-and-out call computed independently.
 - **No-arbitrage identities:** put–call parity (all models), in–out barrier parity,
   digital decompositions.
-- **Limits:** CEV with β → 1 and Heston with vol-of-vol → 0 recover Black-Scholes; far
+- **Limits:** CEV with β → 0 and Heston with vol-of-vol → 0 recover Black-Scholes; far
   barriers recover the vanilla price.
 - **Discretisation:** measured strong and weak convergence orders of every scheme (see
   above); analytic greeks against finite differences.
@@ -102,7 +103,7 @@ approximation (about 1% off at daily monitoring, several percent with few fixing
 unreliable within about a step's standard deviation of the barrier; it refuses spot
 already beyond a discretely monitored barrier). Where a closed form cannot be evaluated
 reliably — Heston with almost no accrued variance (v0 ≈ 0 and a few days to expiry), CEV
-with β within ~0.01 of 1 or a vanishing expiry — the engine raises an error instead of
+with β within ~0.01 of 0 or a vanishing expiry — the engine raises an error instead of
 returning a number.
 
 ## PDE solver
@@ -111,7 +112,7 @@ returning a number.
 `g_t + a(S) g_SS + b(S) g_S + c(S) g = 0` with the θ-method on a uniform grid. The
 lower boundary is degenerate (`a = 0`, no inflow), so it needs no boundary data; the
 upper boundary assumes linearity. For CEV the lower boundary is absorbing instead (its
-diffusion coefficient blows up at zero for β < 0). Rannacher time-stepping and cell-averaged terminal
+local volatility blows up at zero for β < 0). Rannacher time-stepping and cell-averaged terminal
 conditions keep second-order convergence for kinked and discontinuous payoffs.
 
 ## Development

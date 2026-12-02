@@ -40,7 +40,7 @@ def test_arithmetic_asian_with_european_cv(market):
 def test_cv_without_closed_form_raises(market):
     # No closed form for a CEV digital, so it cannot serve as a control variate.
     engine = MonteCarloEngine(
-        CEV(2.0, 0.5), n_paths=1000, n_steps=5, control_variate=CashOrNothingOption(100, 1, True)
+        CEV(2.0, -0.5), n_paths=1000, n_steps=5, control_variate=CashOrNothingOption(100, 1, True)
     )
     with pytest.raises(UnsupportedCombination):
         engine.price(AsianOption(1, True, strike=100), market)

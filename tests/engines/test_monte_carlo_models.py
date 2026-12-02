@@ -8,7 +8,7 @@ import derivatives_pricing as dp
 MARKET = dp.Market(100, 0.05, 0.02)
 MODELS = {
     "black_scholes": dp.BlackScholes(0.25),
-    "cev": dp.CEV(0.25 * 100**0.5, 0.5),
+    "cev": dp.CEV(0.25 * 100**0.5, -0.5),
     "heston": dp.Heston(0.04, 2.0, 0.04, 0.5, -0.7),
 }
 T = 1.0
@@ -73,7 +73,7 @@ def test_geometric_below_arithmetic(model):
 def test_absorbed_cev_paths_raise_no_warnings(scheme):
     import warnings
 
-    model = dp.CEV(0.6 * 100**1.5, -0.5)  # absorption is likely
+    model = dp.CEV(0.6 * 100**0.9, -0.9)  # absorption is likely
     engine = dp.MonteCarloEngine(model, n_paths=4000, n_steps=12, scheme=scheme, seed=4)
     options = [
         dp.BarrierOption(100, 130, 2.0, True, direction="up", knock="out"),

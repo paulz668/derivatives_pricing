@@ -67,7 +67,7 @@ def test_bridge_converges():
 
 @pytest.mark.parametrize(
     "model",
-    [BlackScholes(0.25), CEV(0.25 * 100**0.5, 0.5), Heston(0.04, 2.0, 0.04, 0.5, -0.7)],
+    [BlackScholes(0.25), CEV(0.25 * 100**0.5, -0.5), Heston(0.04, 2.0, 0.04, 0.5, -0.7)],
 )
 @pytest.mark.parametrize("direction,barrier", [("up", 130), ("down", 80)])
 def test_in_out_parity_continuous(model, direction, barrier):

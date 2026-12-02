@@ -11,7 +11,7 @@ import derivatives_pricing as dp
 MARKET = dp.Market(100, 0.05, 0.02)
 T = 1.0
 BS = dp.BlackScholes(0.25)
-CEV = dp.CEV(0.25 * 100**0.5, 0.5)
+CEV = dp.CEV(0.25 * 100**0.5, -0.5)  # notes' beta: local vol delta S^beta
 HESTON = dp.Heston(0.04, 2.0, 0.04, 0.5, -0.7)
 
 # (case id, model, instrument, MC scheme, MC steps, PDE relative tolerance or None)
