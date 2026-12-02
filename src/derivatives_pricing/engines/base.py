@@ -121,9 +121,15 @@ class Engine(ABC):
         raise ValueError(f"unknown greek {name!r}; choose from {GREEKS}")
 
     def greeks(
-        self, instrument: Instrument, market: Market, which: tuple[str, ...] = GREEKS
+        self, instrument: Instrument, market: Market, which: tuple[str, ...] | None = None
     ) -> dict[str, float]:
-        """Greeks by name; theta is calendar-time dV/dt per year."""
+        """Greeks by name; theta is calendar-time dV/dt per year.
+
+        ``which=None`` means every greek the model defines: vega is left out for models
+        without a single volatility parameter (Heston); asking for it explicitly raises.
+        """
+        if which is None:
+            which = tuple(g for g in GREEKS if g != "vega" or self.model.vol_param is not None)
         result = {}
         for name in which:
             native = self._native_greek(name, instrument, market)
